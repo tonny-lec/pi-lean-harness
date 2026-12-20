@@ -6,9 +6,15 @@ import { fileURLToPath } from "node:url";
 import leanHarnessExtension from "../extensions/lean-harness.ts";
 import { LEAN_GUIDANCE_MARKER } from "../src/guidance.ts";
 import type {
+  AgentBeforeSettleEvent,
+  AgentBeforeSettleResult,
+  AgentSettledEvent,
   BeforeAgentStartEvent,
   BeforeAgentStartResult,
+  ExtensionContext,
   PiExtensionAPI,
+  ToolCallEvent,
+  ToolCallEventResult,
   ToolResultEvent,
   ToolResultEventResult,
 } from "../src/types.ts";
@@ -16,39 +22,82 @@ import type {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function createMockPi() {
-  let beforeAgentStart:
-    | ((event: BeforeAgentStartEvent) => BeforeAgentStartResult | Promise<BeforeAgentStartResult>)
-    | undefined;
-  let toolResult:
-    | ((
-        event: ToolResultEvent,
-      ) => ToolResultEventResult | undefined | Promise<ToolResultEventResult | undefined>)
-    | undefined;
+  const handlers = new Map<string, (...args: unknown[]) => unknown>();
 
-  const api: PiExtensionAPI = {
-    on(event: "before_agent_start" | "tool_result", handler: unknown) {
-      if (event === "before_agent_start") {
-        beforeAgentStart = handler as typeof beforeAgentStart;
-      } else {
-        toolResult = handler as typeof toolResult;
-      }
+  const api = {
+    on(event: string, handler: (...args: unknown[]) => unknown) {
+      handlers.set(event, handler);
     },
-  };
+  } as PiExtensionAPI;
 
   return {
     api,
+    registeredEvents: () => [...handlers.keys()].sort(),
     getBeforeAgentStart: () => {
-      assert.ok(beforeAgentStart, "before_agent_start handler was not registered");
-      return beforeAgentStart;
+      const fn = handlers.get("before_agent_start");
+      assert.ok(fn, "before_agent_start handler was not registered");
+      return fn as (
+        event: BeforeAgentStartEvent,
+        ctx?: ExtensionContext,
+      ) => BeforeAgentStartResult | Promise<BeforeAgentStartResult>;
+    },
+    getToolCall: () => {
+      const fn = handlers.get("tool_call");
+      assert.ok(fn, "tool_call handler was not registered");
+      return fn as (
+        event: ToolCallEvent,
+        ctx?: ExtensionContext,
+      ) => ToolCallEventResult | Promise<ToolCallEventResult>;
     },
     getToolResult: () => {
-      assert.ok(toolResult, "tool_result handler was not registered");
-      return toolResult;
+      const fn = handlers.get("tool_result");
+      assert.ok(fn, "tool_result handler was not registered");
+      return fn as (
+        event: ToolResultEvent,
+        ctx?: ExtensionContext,
+      ) => ToolResultEventResult | undefined | Promise<ToolResultEventResult | undefined>;
+    },
+    getBeforeSettle: () => {
+      const fn = handlers.get("agent_before_settle");
+      assert.ok(fn, "agent_before_settle handler was not registered");
+      return fn as (
+        event: AgentBeforeSettleEvent,
+        ctx?: ExtensionContext,
+      ) => AgentBeforeSettleResult | Promise<AgentBeforeSettleResult>;
+    },
+    getSettled: () => {
+      const fn = handlers.get("agent_settled");
+      assert.ok(fn, "agent_settled handler was not registered");
+      return fn as (event: AgentSettledEvent, ctx?: ExtensionContext) => void | Promise<void>;
     },
   };
 }
 
 describe("leanHarnessExtension", () => {
+  it("registers all lean harness lifecycle hooks", () => {
+    const mock = createMockPi();
+    leanHarnessExtension(mock.api);
+    assert.deepEqual(mock.registeredEvents(), [
+      "agent_before_settle",
+      "agent_settled",
+      "before_agent_start",
+      "session_start",
+      "session_switch",
+      "tool_call",
+      "tool_result",
+    ]);
+  });
+
+  it("blocks dangerous tool calls via registered tool_call handler", async () => {
+    const mock = createMockPi();
+    leanHarnessExtension(mock.api);
+    const result = await mock.getToolCall()({
+      toolName: "bash",
+      input: { command: "rm -rf /tmp/something" },
+    });
+    assert.equal(result?.block, true);
+  });
+
   it("injects exactly one guidance block across consecutive before_agent_start calls", async () => {
     const mock = createMockPi();
     leanHarnessExtension(mock.api);
