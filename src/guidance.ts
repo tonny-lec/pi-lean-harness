@@ -30,15 +30,13 @@ export function applyLeanGuidance(
 ): BeforeAgentStartResult {
   const options = event.systemPromptOptions;
 
-  if (
-    hasGuidanceMarker(options?.appendSystemPrompt) ||
-    hasGuidanceMarker(options?.forceSystemPrompt) ||
-    hasGuidanceMarker(event.systemPrompt)
-  ) {
-    return undefined;
-  }
-
   if (options !== undefined && options !== null && typeof options === "object") {
+    if (
+      hasGuidanceMarker(options.appendSystemPrompt) ||
+      hasGuidanceMarker(options.forceSystemPrompt)
+    ) {
+      return undefined;
+    }
     if (
       typeof options.forceSystemPrompt === "string" &&
       options.forceSystemPrompt.trim().length > 0
@@ -47,6 +45,10 @@ export function applyLeanGuidance(
       return undefined;
     }
     options.appendSystemPrompt = appendBlock(options.appendSystemPrompt);
+    return undefined;
+  }
+
+  if (hasGuidanceMarker(event.systemPrompt)) {
     return undefined;
   }
 

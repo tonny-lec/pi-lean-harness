@@ -93,6 +93,21 @@ describe("applyLeanGuidance", () => {
     assert.deepEqual(result, { systemPrompt: LEAN_GUIDANCE_BLOCK });
   });
 
+  it("does not touch lazy event.systemPrompt getter when systemPromptOptions is provided", () => {
+    let getterCalled = false;
+    const event: BeforeAgentStartEvent = {
+      systemPromptOptions: { appendSystemPrompt: "Base" },
+      get systemPrompt() {
+        getterCalled = true;
+        throw new Error("getter should not be accessed when systemPromptOptions exists");
+      },
+    };
+    const result = applyLeanGuidance(event);
+    assert.equal(result, undefined);
+    assert.equal(getterCalled, false);
+    assert.equal(event.systemPromptOptions?.appendSystemPrompt, `Base\n\n${LEAN_GUIDANCE_BLOCK}`);
+  });
+
   it("returns undefined when neither systemPromptOptions nor systemPrompt is present", () => {
     assert.equal(applyLeanGuidance({}), undefined);
   });
