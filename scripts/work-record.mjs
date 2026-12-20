@@ -340,6 +340,10 @@ function cmdTransition(flags) {
         throw new Error(
           "standard mode requires verified passing holdout evidence (--evidence or holdout-eval record-result) before BRIEFED.",
         );
+      } else if (rec.holdout.result.tree_fingerprint !== currentFp) {
+        throw new Error(
+          "Recorded holdout result tree_fingerprint does not match current working tree; re-evaluate before BRIEFED.",
+        );
       }
     }
 

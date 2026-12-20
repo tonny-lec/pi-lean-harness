@@ -290,6 +290,21 @@ describe("zero-dependency ESM CLIs", () => {
     );
     assert.equal(recRes.status, 0, recRes.stderr);
 
+    // Mutating tracked source after record-result must block BRIEFED transition.
+    writeFileSync(path.join(repo, "app.txt"), "dirty-after-eval\n", "utf8");
+    const staleBriefedRes = runNode(workRecordCli, [
+      "transition",
+      "--file",
+      wrFile,
+      "--to",
+      "BRIEFED",
+      "--briefing",
+      "should fail due to stale holdout fingerprint",
+    ]);
+    assert.notEqual(staleBriefedRes.status, 0);
+
+    // Restore original content and confirm BRIEFED succeeds again.
+    writeFileSync(path.join(repo, "app.txt"), "hello\n", "utf8");
     assert.equal(
       runNode(workRecordCli, [
         "transition",

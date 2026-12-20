@@ -274,5 +274,92 @@ describe("inspectToolCall", () => {
       )?.block,
       true,
     );
+
+    const evidenceFile = path.join(holdoutDir, "repo", "task-1.evidence", "ev-1.json");
+    assert.equal(
+      inspectToolCall(
+        {
+          toolName: "bash",
+          input: {
+            command: `node scripts/work-record.mjs transition --file .work/task.json --to BRIEFED --evidence ${evidenceFile}`,
+          },
+        },
+        { cwd },
+      ),
+      undefined,
+    );
+    assert.equal(
+      inspectToolCall(
+        {
+          toolName: "bash",
+          input: {
+            command: `node scripts/work-record.mjs transition --file .work/task.json --to BRIEFED --evidence=${evidenceFile}`,
+          },
+        },
+        { cwd },
+      ),
+      undefined,
+    );
+    assert.equal(
+      inspectToolCall(
+        {
+          toolName: "bash",
+          input: {
+            command: `node scripts/work-record.mjs transition --file .work/task.json --to BRIEFED --evidence ${lockedFile}`,
+          },
+        },
+        { cwd },
+      )?.block,
+      true,
+    );
+    assert.equal(
+      inspectToolCall(
+        {
+          toolName: "bash",
+          input: {
+            command: `node scripts/work-record.mjs snapshot --file ${evidenceFile}`,
+          },
+        },
+        { cwd },
+      )?.block,
+      true,
+    );
+  });
+
+  it("distinguishes search patterns and scripts from secret file operands", () => {
+    const cwd = path.join(tmpRoot, "repo");
+
+    const allowed = [
+      "rg -n -e .env src",
+      "rg -n id_rsa src",
+      "grep -rn .env src",
+      "grep -n -e id_rsa src/ssh.ts",
+      "sed -n '/.env/p' src/app.ts",
+      "awk '/id_rsa/ {print}' src/app.ts",
+    ];
+    for (const command of allowed) {
+      assert.equal(
+        inspectToolCall({ toolName: "bash", input: { command } }, { cwd }),
+        undefined,
+        `expected allow for: ${command}`,
+      );
+    }
+
+    const blocked = [
+      "rg -n foo .env",
+      "rg -n -e foo .env",
+      "grep -n SECRET .env",
+      "grep -f .env src/app.ts",
+      "rg -f .env src",
+      "sed -n '1p' .env",
+      "awk '{print}' .env",
+    ];
+    for (const command of blocked) {
+      assert.equal(
+        inspectToolCall({ toolName: "bash", input: { command } }, { cwd })?.block,
+        true,
+        `expected block for: ${command}`,
+      );
+    }
   });
 });

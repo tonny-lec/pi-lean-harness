@@ -712,6 +712,26 @@ function isHoldoutCliInvocation(tokens: readonly string[]): boolean {
   return path.basename(scriptArg) === "holdout-eval.mjs";
 }
 
+function isWorkRecordTransitionInvocation(tokens: readonly string[]): boolean {
+  if (tokens.length < 3) {
+    return false;
+  }
+  return (
+    path.basename(tokens[0] ?? "") === "node" &&
+    path.basename(tokens[1] ?? "") === "work-record.mjs" &&
+    tokens[2] === "transition"
+  );
+}
+
+function isHoldoutEvidenceJsonPath(resolvedPath: string): boolean {
+  if (!isHoldoutStorePath(resolvedPath)) {
+    return false;
+  }
+  const base = path.basename(resolvedPath).toLowerCase();
+  const parent = path.basename(path.dirname(resolvedPath)).toLowerCase();
+  return base.endsWith(".json") && parent.endsWith(".evidence");
+}
+
 function isCandidatePathToken(token: string): boolean {
   if (token.length === 0 || token.startsWith("-")) {
     return false;
@@ -722,6 +742,243 @@ function isCandidatePathToken(token: string): boolean {
   return true;
 }
 
+const SEARCH_COMMANDS = new Set(["rg", "grep", "egrep", "fgrep"]);
+const SEARCH_VALUE_OPTIONS = new Set([
+  "-A",
+  "-B",
+  "-C",
+  "-m",
+  "-g",
+  "-t",
+  "-T",
+  "-j",
+  "--max-count",
+  "--glob",
+  "--iglob",
+  "--type",
+  "--type-not",
+  "--type-add",
+  "--context",
+  "--after-context",
+  "--before-context",
+  "--color",
+  "--colors",
+  "--encoding",
+  "--max-depth",
+  "--max-filesize",
+  "--threads",
+  "--replace",
+  "--label",
+  "--exclude",
+  "--include",
+  "--exclude-dir",
+  "--include-dir",
+  "--directories",
+  "--devices",
+  "--binary-files",
+  "--sort",
+  "--sortr",
+  "--engine",
+]);
+
+function extractSearchFileOperands(binary: string, args: readonly string[]): readonly string[] {
+  const positionals: string[] = [];
+  const fileOperands: string[] = [];
+  let hasExplicitPattern = false;
+  let endOfFlags = false;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const tok = args[i] ?? "";
+    if (!endOfFlags && tok === "--") {
+      endOfFlags = true;
+      continue;
+    }
+    if (!endOfFlags && tok.startsWith("-") && tok !== "-") {
+      if (tok === "-e" || tok === "--regexp") {
+        hasExplicitPattern = true;
+        i += 1;
+        continue;
+      }
+      if (tok.startsWith("--regexp=") || (tok.startsWith("-e") && tok.length > 2)) {
+        hasExplicitPattern = true;
+        continue;
+      }
+      if (tok === "-f" || tok === "--file") {
+        hasExplicitPattern = true;
+        const next = args[i + 1];
+        if (next !== undefined) {
+          fileOperands.push(next);
+        }
+        i += 1;
+        continue;
+      }
+      if (tok.startsWith("--file=")) {
+        hasExplicitPattern = true;
+        fileOperands.push(tok.slice("--file=".length));
+        continue;
+      }
+      if (tok.startsWith("-f") && tok.length > 2) {
+        hasExplicitPattern = true;
+        fileOperands.push(tok.slice(2));
+        continue;
+      }
+      if (binary === "rg" && (tok === "-r" || tok === "--replace")) {
+        i += 1;
+        continue;
+      }
+      if (binary === "rg" && tok.startsWith("-r") && tok.length > 2) {
+        continue;
+      }
+      if (SEARCH_VALUE_OPTIONS.has(tok)) {
+        i += 1;
+        continue;
+      }
+      continue;
+    }
+    positionals.push(tok);
+  }
+
+  const startIdx = hasExplicitPattern ? 0 : 1;
+  for (let i = startIdx; i < positionals.length; i += 1) {
+    const item = positionals[i];
+    if (item !== undefined) {
+      fileOperands.push(item);
+    }
+  }
+  return fileOperands;
+}
+
+function extractSedFileOperands(args: readonly string[]): readonly string[] {
+  const positionals: string[] = [];
+  const fileOperands: string[] = [];
+  let hasExplicitScript = false;
+  let endOfFlags = false;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const tok = args[i] ?? "";
+    if (!endOfFlags && tok === "--") {
+      endOfFlags = true;
+      continue;
+    }
+    if (!endOfFlags && tok.startsWith("-") && tok !== "-") {
+      if (tok === "-e" || tok === "--expression") {
+        hasExplicitScript = true;
+        i += 1;
+        continue;
+      }
+      if (tok.startsWith("--expression=") || (tok.startsWith("-e") && tok.length > 2)) {
+        hasExplicitScript = true;
+        continue;
+      }
+      if (tok === "-f" || tok === "--file") {
+        hasExplicitScript = true;
+        const next = args[i + 1];
+        if (next !== undefined) {
+          fileOperands.push(next);
+        }
+        i += 1;
+        continue;
+      }
+      if (tok.startsWith("--file=")) {
+        hasExplicitScript = true;
+        fileOperands.push(tok.slice("--file=".length));
+        continue;
+      }
+      if (tok.startsWith("-f") && tok.length > 2) {
+        hasExplicitScript = true;
+        fileOperands.push(tok.slice(2));
+        continue;
+      }
+      continue;
+    }
+    positionals.push(tok);
+  }
+
+  const startIdx = hasExplicitScript ? 0 : 1;
+  for (let i = startIdx; i < positionals.length; i += 1) {
+    const item = positionals[i];
+    if (item !== undefined) {
+      fileOperands.push(item);
+    }
+  }
+  return fileOperands;
+}
+
+function extractAwkFileOperands(args: readonly string[]): readonly string[] {
+  const positionals: string[] = [];
+  const fileOperands: string[] = [];
+  let hasExplicitProgram = false;
+  let endOfFlags = false;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const tok = args[i] ?? "";
+    if (!endOfFlags && tok === "--") {
+      endOfFlags = true;
+      continue;
+    }
+    if (!endOfFlags && tok.startsWith("-") && tok !== "-") {
+      if (tok === "-f" || tok === "--file") {
+        hasExplicitProgram = true;
+        const next = args[i + 1];
+        if (next !== undefined) {
+          fileOperands.push(next);
+        }
+        i += 1;
+        continue;
+      }
+      if (tok.startsWith("--file=")) {
+        hasExplicitProgram = true;
+        fileOperands.push(tok.slice("--file=".length));
+        continue;
+      }
+      if (tok.startsWith("-f") && tok.length > 2) {
+        hasExplicitProgram = true;
+        fileOperands.push(tok.slice(2));
+        continue;
+      }
+      if (tok === "-v" || tok === "-F") {
+        i += 1;
+        continue;
+      }
+      continue;
+    }
+    positionals.push(tok);
+  }
+
+  const startIdx = hasExplicitProgram ? 0 : 1;
+  for (let i = startIdx; i < positionals.length; i += 1) {
+    const item = positionals[i];
+    if (item !== undefined) {
+      fileOperands.push(item);
+    }
+  }
+  return fileOperands;
+}
+
+function extractReadFileOperands(binary: string, args: readonly string[]): readonly string[] {
+  if (SEARCH_COMMANDS.has(binary)) {
+    return extractSearchFileOperands(binary, args);
+  }
+  if (binary === "sed") {
+    return extractSedFileOperands(args);
+  }
+  if (binary === "awk") {
+    return extractAwkFileOperands(args);
+  }
+  if (binary === "curl") {
+    const operands: string[] = [];
+    for (const arg of args) {
+      if (arg.startsWith("@") && arg.length > 1) {
+        operands.push(arg.slice(1));
+      } else if (isCandidatePathToken(arg)) {
+        operands.push(arg);
+      }
+    }
+    return operands;
+  }
+  return args.filter((arg) => isCandidatePathToken(arg));
+}
+
 function checkSegmentPaths(
   segment: ShellSegment,
   tokens: readonly string[],
@@ -730,6 +987,7 @@ function checkSegmentPaths(
   const binary = path.basename(tokens[0] ?? "");
   const args = tokens.slice(1);
   const holdoutCli = isHoldoutCliInvocation(tokens);
+  const workRecordTransition = isWorkRecordTransitionInvocation(tokens);
 
   for (const redirectTarget of segment.redirectTargets) {
     const resolved = normalizeTargetPath(redirectTarget, cwd);
@@ -745,16 +1003,31 @@ function checkSegmentPaths(
   }
 
   if (!holdoutCli) {
-    for (const arg of args) {
-      if (!isCandidatePathToken(arg)) {
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i] ?? "";
+      const prev = args[i - 1] ?? "";
+      const eqIndex = arg.indexOf("=");
+      const isEvidenceFlagValue =
+        workRecordTransition &&
+        (prev === "--evidence" || arg.startsWith("--evidence="));
+
+      let valuePart = "";
+      if (eqIndex !== -1 && arg.startsWith("-")) {
+        valuePart = arg.slice(eqIndex + 1);
+      } else if (isCandidatePathToken(arg)) {
+        valuePart = arg.includes("=") ? (arg.split("=", 2)[1] ?? "") : arg;
+      } else {
         continue;
       }
-      const valuePart = arg.includes("=") ? (arg.split("=", 2)[1] ?? "") : arg;
+
       if (!isCandidatePathToken(valuePart)) {
         continue;
       }
       const resolved = normalizeTargetPath(valuePart, cwd);
       if (isHoldoutStorePath(resolved)) {
+        if (isEvidenceFlagValue && isHoldoutEvidenceJsonPath(resolved)) {
+          continue;
+        }
         return block(
           "agent-holdouts への直接アクセスをブロックしました。scripts/holdout-eval.mjs を経由してください。",
         );
@@ -763,11 +1036,11 @@ function checkSegmentPaths(
   }
 
   if (SHELL_READ_COMMANDS.has(binary)) {
-    for (const arg of args) {
-      if (!isCandidatePathToken(arg)) {
+    for (const operand of extractReadFileOperands(binary, args)) {
+      if (!isCandidatePathToken(operand)) {
         continue;
       }
-      const resolved = normalizeTargetPath(arg, cwd);
+      const resolved = normalizeTargetPath(operand, cwd);
       if (isSecretFilePath(resolved)) {
         return block(`機密ファイル（${path.basename(resolved)}）の読取をブロックしました。`);
       }
