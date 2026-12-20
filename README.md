@@ -37,6 +37,14 @@ In an active Pi session:
 - `/reload` to load newly installed or updated resources.
 - `/deslop` (or `/deslop src/foo.ts`) to run a scoped cleanup pass.
 
+### Legacy / Restricted Repositories (Outer-Harness Layout)
+
+Normal repositories continue opening `pi` directly inside the dev repo. For 1:1 outer-harness setups (`~/proj-harness/<dev-repo>/`) where AI files cannot be placed inside `<dev-repo>/`:
+
+1. Install `pi-lean-harness` globally (`pi install git:github.com/tonny-lec/pi-lean-harness` or from a local clone `pi install ./`).
+2. Start `pi` in the outer harness directory (`~/proj-harness/`), not inside `<dev-repo>/`.
+3. Run `/skill:adopt-outer-harness` to inventory/convert existing hooks, install `.pi/extensions/repo-hygiene-guard.ts`, and set up outer `AGENTS.md` / `.work/` conventions.
+
 ## Known M1 Limitations
 
 - **Advisory, not enforcement:** `tool_result` feedback prompts reconsideration after an edit; it does not block tool execution or force verification.

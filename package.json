@@ -13,6 +13,9 @@
     "extensions": [
       "./extensions/lean-harness.ts"
     ],
+    "skills": [
+      "./skills"
+    ],
     "prompts": [
       "./prompts/deslop.md"
     ]
