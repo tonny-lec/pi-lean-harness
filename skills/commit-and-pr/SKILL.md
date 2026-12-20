@@ -87,7 +87,7 @@ GitHub（`gh pr`）・GitLab（`glab mr`、セルフホスト含む）・リモ�
 4. **ボトムアップ統合と実状態読み返し**: 人間の明示承認後に最下位から 1 件ずつ統合する。
    * GitHub: `gh pr merge <pr> --squash` の直後に `gh pr view <pr> --json state,mergedAt,baseRefName` で実状態を確認する。
    * GitLab: `glab mr merge <mr> --squash --yes` の直後に `glab mr view <mr>` で `merged` 状態を確認する。
-   * マージ確認後は `git fetch --prune` でリモート追跡を更新し、マージ済みローカルブランチを削除する（squash マージは `git branch --merged` に出ないため、`[origin/<branch>: gone]` と PR/MR の merged 状態の両方を確認する）。
+   * マージ確認後は `git fetch --prune` でリモート追跡を更新し、ローカル `<trunk>` を安全に fast-forward 更新する（未チェックアウト時は `git fetch origin <trunk>:<trunk>`、`+` なし FF 限定；チェックアウト中かつ作業ツリーがクリーンなら `git pull --ff-only`；分岐や未コミット変更で FF 不可なら強制上書きせず報告する）。その後、マージ済みローカルブランチを削除する（squash マージは `git branch --merged` に出ないため、`[origin/<branch>: gone]` と PR/MR の merged 状態の両方を確認する）。
 
 ## Phase 6: Pause Safely & Worktree Cleanup
 
