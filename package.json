@@ -1,0 +1,23 @@
+{
+  "name": "pi-lean-harness",
+  "version": "0.1.0",
+  "description": "Lean AI Slop-resistant Pi coding agent package tuned for gpt-6.2-sol (medium).",
+  "type": "module",
+  "keywords": [
+    "pi-package"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/lean-harness.ts"
+    ],
+    "prompts": [
+      "./prompts/deslop.md"
+    ]
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts"
+  }
+}
