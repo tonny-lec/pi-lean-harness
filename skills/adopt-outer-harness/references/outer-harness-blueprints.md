@@ -156,6 +156,7 @@ const SHELL_MUTATORS = new Set([
   "install",
   "rsync",
 ]);
+const FILE_TRANSFER_MUTATORS = new Set(["cp", "mv", "rsync", "install"]);
 const SHELL_PREFIX_WRAPPERS = new Set(["command", "builtin"]);
 
 const FORBIDDEN_DIRS = new Set([
@@ -535,8 +536,13 @@ function applyDirectoryCommand(tokens: readonly string[], state: ShellDirState):
         endOfFlags = true;
         continue;
       }
-      if (!endOfFlags && (tok === "-L" || tok === "-P" || tok === "-e" || tok === "-@")) {
+      if (!endOfFlags && isShortFlagGroup(tok) && /^[LPe@]+$/.test(tok.slice(1))) {
         continue;
+      }
+      if (!endOfFlags && tok.startsWith("-") && tok !== "-") {
+        state.prevCwd = state.cwd;
+        state.cwd = null;
+        return true;
       }
       target = tok;
       break;
@@ -560,6 +566,7 @@ function applyDirectoryCommand(tokens: readonly string[], state: ShellDirState):
 
   if (binary === "pushd") {
     let target: string | undefined;
+    let noChangeDir = false;
     let endOfFlags = false;
     for (const tok of args) {
       if (!endOfFlags && tok === "--") {
@@ -567,13 +574,14 @@ function applyDirectoryCommand(tokens: readonly string[], state: ShellDirState):
         continue;
       }
       if (!endOfFlags && tok === "-n") {
+        noChangeDir = true;
         continue;
       }
       target = tok;
       break;
     }
     if (target === undefined) {
-      if (state.dirStack.length > 0) {
+      if (!noChangeDir && state.dirStack.length > 0) {
         const top = state.dirStack.pop() ?? null;
         state.dirStack.push(state.cwd);
         state.prevCwd = state.cwd;
@@ -582,6 +590,10 @@ function applyDirectoryCommand(tokens: readonly string[], state: ShellDirState):
       return true;
     }
     const next = resolveDirArg(target, state.cwd);
+    if (noChangeDir) {
+      state.dirStack.push(next);
+      return true;
+    }
     state.dirStack.push(state.cwd);
     state.prevCwd = state.cwd;
     state.cwd = next;
@@ -589,11 +601,14 @@ function applyDirectoryCommand(tokens: readonly string[], state: ShellDirState):
   }
 
   if (binary === "popd") {
+    const noChangeDir = args.includes("-n");
     if (state.dirStack.length > 0) {
       const popped = state.dirStack.pop() ?? null;
-      state.prevCwd = state.cwd;
-      state.cwd = popped;
-    } else {
+      if (!noChangeDir) {
+        state.prevCwd = state.cwd;
+        state.cwd = popped;
+      }
+    } else if (!noChangeDir) {
       state.cwd = null;
     }
     return true;
@@ -614,11 +629,91 @@ export function createRepoHygieneGuard(config?: RepoHygieneGuardConfig) {
     if (allowedSet.has(relPosix)) {
       return false;
     }
-    const segments = relPosix.split("/");
-    const hasForbiddenDir = segments.some((seg) => FORBIDDEN_DIRS.has(seg));
+    const segments = relPosix.split("/").filter((seg) => seg.length > 0);
+    const hasForbiddenDir = segments.some((seg) => FORBIDDEN_DIRS.has(seg.toLowerCase()));
     const baseName = (segments[segments.length - 1] ?? "").toLowerCase();
     const hasForbiddenFile = FORBIDDEN_FILES.has(baseName);
     return hasForbiddenDir || hasForbiddenFile;
+  }
+
+  function checkFileTransfer(
+    tokens: readonly string[],
+    effectiveCwd: string | null,
+    devRepoRoot: string,
+  ): ToolCallResult {
+    const binary = path.basename(tokens[0] ?? "");
+    if (!FILE_TRANSFER_MUTATORS.has(binary)) {
+      return undefined;
+    }
+
+    const args = tokens.slice(1);
+    let targetDir: string | null = null;
+    const positionals: string[] = [];
+    let endOfFlags = false;
+    let i = 0;
+
+    while (i < args.length) {
+      const tok = args[i] ?? "";
+      if (!endOfFlags && tok === "--") {
+        endOfFlags = true;
+        i += 1;
+        continue;
+      }
+      if (!endOfFlags) {
+        if (tok === "-t" || tok === "--target-directory") {
+          targetDir = args[i + 1] ?? "";
+          i += 2;
+          continue;
+        }
+        if (tok.startsWith("--target-directory=")) {
+          targetDir = tok.slice("--target-directory=".length);
+          i += 1;
+          continue;
+        }
+        if (tok.startsWith("-t") && tok.length > 2) {
+          targetDir = tok.slice(2);
+          i += 1;
+          continue;
+        }
+        if (
+          tok === "-S" ||
+          tok === "--suffix" ||
+          (binary === "install" && (tok === "-m" || tok === "-o" || tok === "-g" || tok === "--mode" || tok === "--owner" || tok === "--group")) ||
+          (binary === "rsync" && (tok === "-e" || tok === "--rsh" || tok === "--exclude" || tok === "--include" || tok === "--filter"))
+        ) {
+          i += 2;
+          continue;
+        }
+        if (tok.startsWith("-")) {
+          i += 1;
+          continue;
+        }
+      }
+      positionals.push(tok);
+      i += 1;
+    }
+
+    const sources = targetDir !== null ? positionals : positionals.slice(0, -1);
+    const dest = targetDir !== null ? targetDir : positionals[positionals.length - 1];
+    if (sources.length === 0 || dest === undefined) {
+      return undefined;
+    }
+
+    const forbiddenSources = sources.filter((src) => {
+      const normalized = src.replaceAll("\\", "/").replace(/\/+$/, "").replace(/^\.\//, "");
+      return isForbiddenRelPath(normalized);
+    });
+    if (forbiddenSources.length === 0) {
+      return undefined;
+    }
+
+    const resolvedDest = resolveDirArg(dest, effectiveCwd);
+    if (resolvedDest === null || isInsideDir(resolvedDest, devRepoRoot)) {
+      return block(
+        `開発リポジトリ内（${devRepoDir}）への AI 関連・作業ファイル（${forbiddenSources.join(", ")}）のコピー・移動は禁止されています。`,
+      );
+    }
+    return undefined;
   }
 
   function checkForbiddenTarget(
@@ -815,6 +910,10 @@ export function createRepoHygieneGuard(config?: RepoHygieneGuardConfig) {
         const symlinkBlocked = checkSymlinkCreation(tokens, state.cwd, devRepoRoot);
         if (symlinkBlocked) {
           return symlinkBlocked;
+        }
+        const transferBlocked = checkFileTransfer(tokens, state.cwd, devRepoRoot);
+        if (transferBlocked) {
+          return transferBlocked;
         }
         const binary = path.basename(tokens[0] ?? "");
         if (!SHELL_MUTATORS.has(binary)) {

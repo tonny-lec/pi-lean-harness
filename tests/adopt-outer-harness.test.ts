@@ -114,6 +114,7 @@ describe("adopt-outer-harness skill and blueprints", () => {
       for (const rel of [
         "app-repo/AGENTS.md",
         "app-repo/.pi/settings.json",
+        "app-repo/.PI/settings.json",
         "app-repo/.work/task.json",
         "app-repo/sub/CLAUDE.md",
       ]) {
@@ -123,12 +124,16 @@ describe("adopt-outer-harness skill and blueprints", () => {
 
       for (const cmd of [
         "mkdir -p app-repo/.pi",
+        "mkdir -p app-repo/.Agents",
         "echo x > app-repo/AGENTS.md",
         "ln -s ../AGENTS.md app-repo/AGENTS.md",
         "cd app-repo && mkdir -p .pi",
         "cd app-repo && echo x > AGENTS.md",
+        "cd -LP app-repo && mkdir -p .pi",
+        "cd -Pe app-repo && echo x > AGENTS.md",
         "(cd app-repo && mkdir -p .work)",
         "pushd app-repo && touch CLAUDE.md",
+        "cd app-repo && pushd -n /tmp && ln -s ../AGENTS.md context.md",
         'cd "$UNKNOWN_DIR" && mkdir -p .pi',
         "ln -s ../AGENTS.md app-repo/context.md",
         "ln -sf ../docs/spec.md app-repo/spec.md",
@@ -137,6 +142,11 @@ describe("adopt-outer-harness skill and blueprints", () => {
         "ln --symbolic --target-directory=app-repo/src ../AGENTS.md",
         "cd app-repo && ln -s ../AGENTS.md",
         'cd "$UNKNOWN_DIR" && ln -s ../AGENTS.md context.md',
+        "cp AGENTS.md app-repo/",
+        "cp -r .pi app-repo/",
+        "mv AGENTS.md app-repo/src/",
+        "rsync -a .agents/ app-repo/",
+        "install -m 644 AGENTS.md app-repo/",
       ]) {
         const res = inspect({ toolName: "bash", input: { command: cmd } }, ctx);
         assert.equal(res?.block, true, `expected bash block for: ${cmd}`);
@@ -158,6 +168,9 @@ describe("adopt-outer-harness skill and blueprints", () => {
         "(cd app-repo && git status) && mkdir -p .work",
         "cd app-repo && cd .. && mkdir -p .work",
         "cd app-repo && mkdir -p src/newdir",
+        "pushd -n app-repo && mkdir -p .work",
+        "cp AGENTS.md .work/backup-AGENTS.md",
+        "cp app-repo/src/a.ts app-repo/src/b.ts",
         "ln -s app-repo/src/index.ts ./shortcut.ts",
         "ln -s ./docs/guide.md ./guide-link.md",
       ]) {
