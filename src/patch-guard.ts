@@ -17,6 +17,14 @@ export interface AddedPatchLine {
   readonly lineNumber: number | null;
 }
 
+export interface PatchHunkLine {
+  readonly kind: "context" | "added";
+  readonly text: string;
+  readonly lineNumber: number;
+}
+
+type MultilineDelimiter = "`" | '"""' | "'''" | null;
+
 export interface SuppressionFinding {
   readonly ruleId: SuppressionRuleId;
   readonly label: string;
@@ -125,11 +133,12 @@ export function extractTargetPath(
   return null;
 }
 
-export function extractAddedLinesFromPatch(
+export function extractPatchHunks(
   patch: string,
-): readonly AddedPatchLine[] {
+): readonly (readonly PatchHunkLine[])[] {
   const lines = patch.replaceAll("\r\n", "\n").split("\n");
-  const added: AddedPatchLine[] = [];
+  const hunks: PatchHunkLine[][] = [];
+  let currentHunk: PatchHunkLine[] | null = null;
 
   let inHunk = false;
   let oldRemaining = 0;
@@ -146,6 +155,10 @@ export function extractAddedLinesFromPatch(
       newRemaining = match[4] === undefined ? 1 : Number.parseInt(match[4], 10);
       currentNewLine = Number.parseInt(match[3], 10);
       inHunk = oldRemaining > 0 || newRemaining > 0;
+      if (inHunk) {
+        currentHunk = [];
+        hunks.push(currentHunk);
+      }
       continue;
     }
 
@@ -155,36 +168,115 @@ export function extractAddedLinesFromPatch(
 
     const prefix = line[0];
     if (prefix === "+") {
-      added.push({ text: line.slice(1), lineNumber: currentNewLine });
+      currentHunk?.push({
+        kind: "added",
+        text: line.slice(1),
+        lineNumber: currentNewLine,
+      });
       newRemaining -= 1;
       currentNewLine += 1;
     } else if (prefix === "-") {
       oldRemaining -= 1;
     } else if (prefix === " ") {
+      currentHunk?.push({
+        kind: "context",
+        text: line.slice(1),
+        lineNumber: currentNewLine,
+      });
       oldRemaining -= 1;
       newRemaining -= 1;
       currentNewLine += 1;
     } else {
       inHunk = false;
+      currentHunk = null;
       continue;
     }
 
     if (oldRemaining <= 0 && newRemaining <= 0) {
       inHunk = false;
+      currentHunk = null;
     }
   }
 
+  return hunks;
+}
+
+export function extractAddedLinesFromPatch(
+  patch: string,
+): readonly AddedPatchLine[] {
+  const added: AddedPatchLine[] = [];
+  for (const hunk of extractPatchHunks(patch)) {
+    for (const line of hunk) {
+      if (line.kind === "added") {
+        added.push({ text: line.text, lineNumber: line.lineNumber });
+      }
+    }
+  }
   return added;
 }
 
-function stripQuotedStrings(line: string): string {
-  let result = "";
+function stripLiteralsFromLine(
+  line: string,
+  initialDelimiter: MultilineDelimiter,
+): { readonly sanitized: string; readonly nextDelimiter: MultilineDelimiter } {
+  let sanitized = "";
   let index = 0;
+  let delimiter: MultilineDelimiter = initialDelimiter;
 
   while (index < line.length) {
+    if (delimiter !== null) {
+      if (line[index] === "\\") {
+        index += 2;
+        continue;
+      }
+      if (line.startsWith(delimiter, index)) {
+        index += delimiter.length;
+        delimiter = null;
+        continue;
+      }
+      index += 1;
+      continue;
+    }
+
+    if (line.startsWith("//", index) && (index === 0 || line[index - 1] !== ":")) {
+      sanitized += line.slice(index);
+      break;
+    }
+
+    if (
+      line[index] === "#" &&
+      (index === 0 || /\s/.test(line[index - 1] ?? "")) &&
+      index + 1 < line.length &&
+      /\s/.test(line[index + 1] ?? "")
+    ) {
+      sanitized += line.slice(index);
+      break;
+    }
+
+    if (line.startsWith('"""', index)) {
+      delimiter = '"""';
+      sanitized += '""';
+      index += 3;
+      continue;
+    }
+
+    if (line.startsWith("'''", index)) {
+      delimiter = "'''";
+      sanitized += "''";
+      index += 3;
+      continue;
+    }
+
     const ch = line[index];
-    if (ch !== "'" && ch !== '"' && ch !== "`") {
-      result += ch;
+    if (ch === "`") {
+      delimiter = "`";
+      sanitized += "``";
+      index += 1;
+      continue;
+    }
+
+    if (ch !== "'" && ch !== '"') {
+      sanitized += ch;
       index += 1;
       continue;
     }
@@ -205,15 +297,38 @@ function stripQuotedStrings(line: string): string {
     }
 
     if (closed) {
-      result += `${ch}${ch}`;
+      sanitized += `${ch}${ch}`;
       index = cursor + 1;
     } else {
-      result += ch;
+      sanitized += ch;
       index += 1;
     }
   }
 
-  return result;
+  return { sanitized, nextDelimiter: delimiter };
+}
+
+function collectSuppressionFindings(
+  sanitized: string,
+  lineNumber: number | null,
+  seen: Set<string>,
+  findings: SuppressionFinding[],
+): void {
+  for (const rule of SUPPRESSION_RULES) {
+    if (!rule.pattern.test(sanitized)) {
+      continue;
+    }
+    const key = `${rule.id}:${lineNumber === null ? "unknown" : String(lineNumber)}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    findings.push({
+      ruleId: rule.id,
+      label: rule.label,
+      lineNumber,
+    });
+  }
 }
 
 export function findSuppressionDirectives(
@@ -221,23 +336,31 @@ export function findSuppressionDirectives(
 ): readonly SuppressionFinding[] {
   const findings: SuppressionFinding[] = [];
   const seen = new Set<string>();
+  let delimiter: MultilineDelimiter = null;
 
   for (const line of lines) {
-    const sanitized = stripQuotedStrings(line.text);
-    for (const rule of SUPPRESSION_RULES) {
-      if (!rule.pattern.test(sanitized)) {
-        continue;
+    const result = stripLiteralsFromLine(line.text, delimiter);
+    delimiter = result.nextDelimiter;
+    collectSuppressionFindings(result.sanitized, line.lineNumber, seen, findings);
+  }
+
+  return findings;
+}
+
+export function findSuppressionDirectivesInPatch(
+  patch: string,
+): readonly SuppressionFinding[] {
+  const findings: SuppressionFinding[] = [];
+  const seen = new Set<string>();
+
+  for (const hunk of extractPatchHunks(patch)) {
+    let delimiter: MultilineDelimiter = null;
+    for (const line of hunk) {
+      const result = stripLiteralsFromLine(line.text, delimiter);
+      delimiter = result.nextDelimiter;
+      if (line.kind === "added") {
+        collectSuppressionFindings(result.sanitized, line.lineNumber, seen, findings);
       }
-      const key = `${rule.id}:${line.lineNumber === null ? "unknown" : String(line.lineNumber)}`;
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-      findings.push({
-        ruleId: rule.id,
-        label: rule.label,
-        lineNumber: line.lineNumber,
-      });
     }
   }
 
@@ -283,7 +406,7 @@ export function inspectEditToolResult(
     return undefined;
   }
 
-  const findings = findSuppressionDirectives(extractAddedLinesFromPatch(patch));
+  const findings = findSuppressionDirectivesInPatch(patch);
   if (findings.length === 0) {
     return undefined;
   }

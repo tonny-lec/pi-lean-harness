@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   extractAddedLinesFromPatch,
   findSuppressionDirectives,
+  findSuppressionDirectivesInPatch,
   formatSuppressionAdvisory,
   inspectEditToolResult,
   isDocumentationPath,
@@ -111,6 +112,137 @@ describe("findSuppressionDirectives", () => {
       negatives.map((text, index) => ({ text, lineNumber: index + 1 })),
     );
     assert.deepEqual(findings, []);
+  });
+
+  it("ignores directives inside newly added multiline template literals", () => {
+    const patch = makePatch(
+      "src/fixture.ts",
+      [
+        "@@ -1,0 +1,4 @@",
+        "+const fixture = `",
+        "+// " + "@ts-ignore",
+        "+/* " + "eslint-disable" + " */",
+        "+`;",
+      ].join("\n"),
+    );
+
+    assert.deepEqual(findSuppressionDirectivesInPatch(patch), []);
+  });
+
+  it("ignores directives inside newly added Python triple-quoted strings", () => {
+    const doubleQuoted = makePatch(
+      "src/fixture.py",
+      [
+        "@@ -1,0 +1,4 @@",
+        '+SAMPLE = """',
+        "+# " + "noqa: F401",
+        "+# " + "type: ignore",
+        '+"""',
+      ].join("\n"),
+    );
+    const singleQuoted = makePatch(
+      "src/fixture.py",
+      [
+        "@@ -1,0 +1,4 @@",
+        "+SAMPLE = '''",
+        "+# " + "noqa: F401",
+        "+# " + "type: ignore[arg-type]",
+        "+'''",
+      ].join("\n"),
+    );
+
+    assert.deepEqual(findSuppressionDirectivesInPatch(doubleQuoted), []);
+    assert.deepEqual(findSuppressionDirectivesInPatch(singleQuoted), []);
+  });
+
+  it("ignores directives added inside multiline literals opened in hunk context", () => {
+    const tsPatch = makePatch(
+      "src/fixture.ts",
+      [
+        "@@ -1,3 +1,4 @@",
+        " const fixture = `",
+        "   header",
+        "+  // " + "@ts-ignore",
+        " `;",
+      ].join("\n"),
+    );
+    const pyPatch = makePatch(
+      "src/fixture.py",
+      [
+        "@@ -1,3 +1,4 @@",
+        ' DOC = """',
+        "   intro",
+        "+  # " + "noqa",
+        ' """',
+      ].join("\n"),
+    );
+
+    assert.deepEqual(findSuppressionDirectivesInPatch(tsPatch), []);
+    assert.deepEqual(findSuppressionDirectivesInPatch(pyPatch), []);
+  });
+
+  it("detects real suppressions on or after the closing line of a multiline literal", () => {
+    const patch = makePatch(
+      "src/fixture.ts",
+      [
+        "@@ -1,0 +1,4 @@",
+        "+const fixture = `",
+        "+// " + "@ts-ignore",
+        "+`; // " + "@ts-ignore",
+        "+// " + "eslint-disable-next-line no-console",
+      ].join("\n"),
+    );
+
+    const findings = findSuppressionDirectivesInPatch(patch);
+    assert.deepEqual(findings, [
+      { ruleId: "ts-ignore", label: "@ts-ignore", lineNumber: 3 },
+      { ruleId: "eslint-disable", label: "eslint-disable", lineNumber: 4 },
+    ]);
+  });
+
+  it("does not prematurely close multiline template literals on escaped backticks", () => {
+    const patch = makePatch(
+      "src/fixture.ts",
+      [
+        "@@ -1,0 +1,5 @@",
+        "+const fixture = `",
+        "+  \\`escaped\\`",
+        "+  // " + "@ts-ignore",
+        "+`;",
+        "+// " + "@ts-nocheck",
+      ].join("\n"),
+    );
+
+    const findings = findSuppressionDirectivesInPatch(patch);
+    assert.deepEqual(findings, [
+      { ruleId: "ts-nocheck", label: "@ts-nocheck", lineNumber: 5 },
+    ]);
+  });
+
+  it("does not let lone backticks in comments hide suppressions on the next line", () => {
+    const tsPatch = makePatch(
+      "src/comment.ts",
+      [
+        "@@ -1,0 +1,2 @@",
+        "+// Note: mention `backtick` here",
+        "+// " + "@ts-ignore",
+      ].join("\n"),
+    );
+    const pyPatch = makePatch(
+      "src/comment.py",
+      [
+        "@@ -1,0 +1,2 @@",
+        "+# Note: mention `backtick` here",
+        "+x = 1  # " + "noqa: F401",
+      ].join("\n"),
+    );
+
+    assert.deepEqual(findSuppressionDirectivesInPatch(tsPatch), [
+      { ruleId: "ts-ignore", label: "@ts-ignore", lineNumber: 2 },
+    ]);
+    assert.deepEqual(findSuppressionDirectivesInPatch(pyPatch), [
+      { ruleId: "python-noqa", label: "# noqa", lineNumber: 2 },
+    ]);
   });
 });
 
