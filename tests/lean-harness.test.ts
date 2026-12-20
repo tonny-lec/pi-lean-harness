@@ -165,7 +165,30 @@ describe("leanHarnessExtension", () => {
   });
 });
 
-describe("package manifest and prompt template", () => {
+describe("package manifest, prompt template, and skills", () => {
+  const expectedAutoSkills = ["blast-radius", "commit-and-pr", "no-comments", "tdd"];
+  const expectedExplicitSkills = [
+    "architect",
+    "arena",
+    "bootstrap-devex",
+    "correct",
+    "create-formal-verification-skill",
+    "create-verification-skill",
+    "deep-research",
+    "figure-it-out",
+    "holdout-eval",
+    "incident-postmortem",
+    "interrogate",
+    "ketchup",
+    "no-prose",
+    "reframe",
+    "reflect",
+    "take-the-helm",
+    "technical-writing",
+    "why",
+    "work-record",
+  ];
+
   it("declares valid Pi package manifest with zero dependencies and no lifecycle scripts", () => {
     const manifestPath = path.join(repoRoot, "package.json");
     const raw = readFileSync(manifestPath, "utf8");
@@ -177,6 +200,7 @@ describe("package manifest and prompt template", () => {
       scripts?: Record<string, string>;
       pi?: {
         extensions?: string[];
+        skills?: string[];
         prompts?: string[];
       };
     };
@@ -193,6 +217,7 @@ describe("package manifest and prompt template", () => {
 
     const declaredPaths = [
       ...(pkg.pi?.extensions ?? []),
+      ...(pkg.pi?.skills ?? []),
       ...(pkg.pi?.prompts ?? []),
     ];
     assert.ok(declaredPaths.length > 0);
@@ -211,5 +236,86 @@ describe("package manifest and prompt template", () => {
     const match = /^---\n([\s\S]*?)\n---\n/.exec(content);
     assert.ok(match, "missing YAML frontmatter in prompts/deslop.md");
     assert.match(match[1] ?? "", /^description:\s+\S+/m);
+  });
+
+  it("ships all 23 skills with valid frontmatter, invocation policy, working links, and no stale agy references", async () => {
+    const { readdirSync } = await import("node:fs");
+    const skillsDir = path.join(repoRoot, "skills");
+    const actualDirs = readdirSync(skillsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    const expectedAll = [...expectedAutoSkills, ...expectedExplicitSkills].sort();
+    assert.deepEqual(actualDirs, expectedAll);
+
+    const stalePatterns = [
+      "invoke_subagent",
+      "~/.gemini/config/plugins",
+      "autonomy-policy.json",
+      "reliability-guardrail.py",
+      "work-record.py",
+      "holdout-eval.py",
+      "devex-doctor.py",
+    ];
+    const linkPattern = /\]\((\.{1,2}\/[^)#]+)(?:#[^)]+)?\)/g;
+
+    for (const skillName of actualDirs) {
+      const skillPath = path.join(skillsDir, skillName, "SKILL.md");
+      assert.equal(existsSync(skillPath), true, `missing SKILL.md for ${skillName}`);
+      const content = readFileSync(skillPath, "utf8");
+      const fmMatch = /^---\n([\s\S]*?)\n---\n/.exec(content);
+      assert.ok(fmMatch, `missing frontmatter in ${skillName}`);
+      const fm = fmMatch[1] ?? "";
+
+      const nameMatch = /^name:\s+([a-z0-9-]+)$/m.exec(fm);
+      assert.ok(nameMatch, `invalid name in ${skillName}`);
+      assert.equal(nameMatch[1], skillName);
+
+      const descMatch = /^description:\s+(.+)$/m.exec(fm);
+      assert.ok(descMatch, `missing description in ${skillName}`);
+      assert.ok((descMatch[1] ?? "").trim().length > 0);
+      assert.ok((descMatch[1] ?? "").trim().length <= 1024);
+
+      const disabled = /^disable-model-invocation:\s+true$/m.test(fm);
+      if (expectedAutoSkills.includes(skillName)) {
+        assert.equal(disabled, false, `auto skill ${skillName} must not disable model invocation`);
+      } else {
+        assert.equal(disabled, true, `explicit skill ${skillName} must set disable-model-invocation: true`);
+      }
+
+      for (const stale of stalePatterns) {
+        assert.equal(
+          content.includes(stale),
+          false,
+          `stale agy reference "${stale}" found in skills/${skillName}/SKILL.md`,
+        );
+      }
+
+      const filesToCheck = [skillPath];
+      const refsDir = path.join(skillsDir, skillName, "references");
+      if (existsSync(refsDir)) {
+        for (const entry of readdirSync(refsDir)) {
+          if (entry.endsWith(".md")) {
+            filesToCheck.push(path.join(refsDir, entry));
+          }
+        }
+      }
+
+      for (const docPath of filesToCheck) {
+        const docText = readFileSync(docPath, "utf8");
+        for (const match of docText.matchAll(linkPattern)) {
+          const targetRel = match[1];
+          if (!targetRel) {
+            continue;
+          }
+          const resolved = path.resolve(path.dirname(docPath), targetRel);
+          assert.equal(
+            existsSync(resolved),
+            true,
+            `broken relative link "${targetRel}" in ${path.relative(repoRoot, docPath)}`,
+          );
+        }
+      }
+    }
   });
 });

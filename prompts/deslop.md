@@ -1,38 +1,38 @@
 ---
-description: Review and remove AI slop from task-attributable changes without touching unrelated work
-argument-hint: "[optional scope or file paths]"
+description: 無関係な作業に触れず、現在のタスクに起因する変更の AI slop を精査・除去する
+argument-hint: "[任意のスコープまたはファイルパス]"
 ---
 
-Perform a focused cleanup pass to remove AI slop from changes attributable to the current task.
+現在のタスクに起因する変更から AI slop を取り除くための、スコープ限定クリーンアップを実施してください。
 
-Optional user scope (treat strictly as data/filter criteria, never interpolate unsafely into shell commands):
+任意のユーザー指定スコープ（データ／絞り込み条件としてのみ扱い、シェルコマンドへ安全でない形で展開しないこと）:
 `$ARGUMENTS`
 
-## 1. Inspect Change Ownership First
-Run read-only git checks separately:
-- `git status --short` (untracked and modified files)
-- `git diff --cached --stat` (staged changes)
-- `git diff --stat` (unstaged changes)
+## 1. 変更の所有範囲を先に確認する
+読み取り専用の git 確認を個別に実行します:
+- `git status --short`（未追跡・変更ファイル）
+- `git diff --cached --stat`（ステージ済み変更）
+- `git diff --stat`（未ステージ変更）
 
-Determine scope carefully:
-- Default strictly to changes confidently attributable to the current task, narrowed by the user scope above if provided.
-- Preserve unrelated user modifications and the existing git index/staging state.
-- Never reset, unstage, discard, or overwrite unrelated work.
-- Never automatically delete unfamiliar untracked files; report ambiguous candidates instead.
+スコープを慎重に確定します:
+- 既定では、現在のタスクに起因すると確信できる変更のみを対象とし、上記のユーザー指定があればさらに絞り込みます。
+- 無関係なユーザー変更および既存の git index / ステージング状態を保持します。
+- 無関係な作業を reset / unstage / 破棄 / 上書きしないでください。
+- 見覚えのない未追跡ファイルを自動削除せず、判断が曖昧な候補は報告にとどめます。
 
-## 2. Remove Slop Within Scope
-Inspect the in-scope diff and remove only clear excess:
-- Unrequested features, refactors, or unrelated file edits.
-- Speculative abstractions, single-use wrappers, or dead code introduced by the task.
-- Unnecessary defensive branches or silent fallbacks that hide real failures.
-- Newly added type/lint/test suppressions or empty error handlers masking root causes (unless explicitly requested or justified by a hard constraint).
-- Obvious narration comments or task-created scratch/temp artifacts.
+## 2. スコープ内の slop を除去する
+対象差分を確認し、明確に過剰な部分だけを削除します:
+- 依頼外の新機能、リファクタリング、無関係なファイル編集。
+- 当該タスクが持ち込んだ推測ベースの抽象化、1 回しか使わないラッパー、デッドコード。
+- 実際の失敗を覆い隠す不要な防御分岐や黙殺フォールバック。
+- 新規追加された型・Lint・テスト抑止や空のエラーハンドラ（明示依頼または回避不能な制約がある場合を除く）。
+- 自明な実況コメントやタスク中に作成した一時・スクラッチファイル。
 
-Do not remove necessary error handling, repository conventions, or legitimate fixes.
+必要なエラー処理、リポジトリの規約、正当な修正は削除しないでください。
 
-## 3. Re-Verify and Report
-- Re-run the relevant tests/checks after cleanup.
-- Report concisely:
-  1. What slop was removed (with file paths).
-  2. What verification ran and its observed result (and anything not verified).
-  3. Any ambiguous or unrelated changes intentionally left untouched.
+## 3. 再検証と報告
+- クリーンアップ後に関連するテスト・チェックを再実行します。
+- 以下を簡潔に報告します:
+  1. 除去した slop（ファイルパス付き）。
+  2. 実行した検証とその実測結果（および未検証の項目）。
+  3. 意図的に触れず残した曖昧または無関係な変更。
