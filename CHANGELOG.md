@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.0-rc.2] - 2026-12-21
+
+PR #4 の Codex P2 レビュー指摘 3 件に対応したプレリリースです（`main` 未マージ）。
+
+### Fixed
+- `scripts/work-record.mjs`: `standard` モードで `holdout-eval record-result` 記録済みの結果を使って `BRIEFED` へ遷移する際、`rec.holdout.result.tree_fingerprint` と現在の `currentFp` を再照合するように修正。
+- `src/tool-guard.ts`: `node scripts/work-record.mjs transition --evidence <*.evidence/*.json>`（`--evidence <path>` / `--evidence=<path>`）のみホールドアウトストア直接参照ブロックから除外（シナリオ `.md` や他サブコマンドはブロック維持）。
+- `src/tool-guard.ts`: `rg` / `grep` / `egrep` / `fgrep` / `sed` / `awk` の検索パターン・スクリプト引数をファイルオペランドから分離し、`rg -n -e .env src` や `rg -n id_rsa src` の誤ブロックを解消（`-f .env` や実機密ファイル読取はブロック維持）。
+
 ## [0.2.0-rc.1] - 2026-12-21
 
 実務 PC での体感確認向けプレリリースです（`main` 未マージ）。
