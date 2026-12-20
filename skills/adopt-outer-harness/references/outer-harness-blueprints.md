@@ -111,6 +111,7 @@ export default function projectHookExtension(pi: MinimalPiAPI): void {
 <!-- blueprint:repo-hygiene-guard.ts -->
 ```ts
 import { existsSync, realpathSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 interface ToolCallEvent {
@@ -175,13 +176,39 @@ const FORBIDDEN_FILES = new Set([
   ".windsurfrules",
 ]);
 
+type ShellEntry =
+  | { readonly kind: "push_subshell" }
+  | { readonly kind: "pop_subshell" }
+  | { readonly kind: "command"; readonly raw: string };
+
 interface ShellSegment {
   readonly tokens: readonly string[];
   readonly redirectTargets: readonly string[];
 }
 
+interface ShellDirState {
+  cwd: string | null;
+  prevCwd: string | null;
+  dirStack: (string | null)[];
+}
+
 function block(reason: string): ToolCallResult {
   return { block: true, reason: `[outer-harness] ${reason}` };
+}
+
+function expandHome(rawPath: string): string {
+  const home = os.homedir();
+  if (rawPath === "~") {
+    return home;
+  }
+  if (rawPath.startsWith("~/")) {
+    return path.join(home, rawPath.slice(2));
+  }
+  return rawPath;
+}
+
+function hasDynamicShellExpansion(value: string): boolean {
+  return value.includes("$") || value.includes("`");
 }
 
 function resolveWithExistingAncestor(absPath: string): string {
@@ -219,11 +246,20 @@ function toPosixRelative(fromDir: string, targetPath: string): string {
   return path.relative(fromDir, targetPath).split(path.sep).join("/");
 }
 
-function splitShellSegments(command: string): readonly string[] {
-  const segments: string[] = [];
+function splitShellEntries(command: string): readonly ShellEntry[] {
+  const entries: ShellEntry[] = [];
   let current = "";
   let quote: "'" | '"' | null = null;
+  let cmdSubDepth = 0;
   let index = 0;
+
+  const flushCommand = (): void => {
+    const trimmed = current.trim();
+    if (trimmed.length > 0) {
+      entries.push({ kind: "command", raw: trimmed });
+    }
+    current = "";
+  };
 
   while (index < command.length) {
     const ch = command[index] ?? "";
@@ -248,7 +284,17 @@ function splitShellSegments(command: string): readonly string[] {
       continue;
     }
 
+    if (ch === "$" && command[index + 1] === "(") {
+      cmdSubDepth += 1;
+      current += "$(";
+      index += 2;
+      continue;
+    }
+
     if (quote === '"') {
+      if (cmdSubDepth > 0 && ch === ")") {
+        cmdSubDepth -= 1;
+      }
       current += ch;
       if (ch === '"') {
         quote = null;
@@ -264,21 +310,40 @@ function splitShellSegments(command: string): readonly string[] {
       continue;
     }
 
+    if (cmdSubDepth > 0) {
+      if (ch === "(") {
+        cmdSubDepth += 1;
+      } else if (ch === ")") {
+        cmdSubDepth -= 1;
+      }
+      current += ch;
+      index += 1;
+      continue;
+    }
+
+    if (ch === "(") {
+      flushCommand();
+      entries.push({ kind: "push_subshell" });
+      index += 1;
+      continue;
+    }
+
+    if (ch === ")") {
+      flushCommand();
+      entries.push({ kind: "pop_subshell" });
+      index += 1;
+      continue;
+    }
+
     const two = command.slice(index, index + 2);
     if (two === "&&" || two === "||") {
-      if (current.trim().length > 0) {
-        segments.push(current.trim());
-      }
-      current = "";
+      flushCommand();
       index += 2;
       continue;
     }
 
     if (ch === ";" || ch === "|" || ch === "\n") {
-      if (current.trim().length > 0) {
-        segments.push(current.trim());
-      }
-      current = "";
+      flushCommand();
       index += 1;
       continue;
     }
@@ -287,11 +352,8 @@ function splitShellSegments(command: string): readonly string[] {
     index += 1;
   }
 
-  if (current.trim().length > 0) {
-    segments.push(current.trim());
-  }
-
-  return segments;
+  flushCommand();
+  return entries;
 }
 
 function tokenizeSegment(segment: string): ShellSegment {
@@ -425,6 +487,10 @@ function stripLeadingAssignmentsAndWrappers(tokens: readonly string[]): readonly
   return tokens.slice(index);
 }
 
+function isShortFlagGroup(token: string): boolean {
+  return token.length >= 2 && token.startsWith("-") && !token.startsWith("--");
+}
+
 function isCandidatePathToken(token: string): boolean {
   if (token.length === 0 || token.startsWith("-")) {
     return false;
@@ -435,6 +501,107 @@ function isCandidatePathToken(token: string): boolean {
   return true;
 }
 
+function resolveDirArg(rawTarget: string, effectiveCwd: string | null): string | null {
+  if (hasDynamicShellExpansion(rawTarget)) {
+    return null;
+  }
+  const expanded = expandHome(rawTarget);
+  if (path.isAbsolute(expanded)) {
+    return resolveWithExistingAncestor(path.resolve(expanded));
+  }
+  if (effectiveCwd === null) {
+    return null;
+  }
+  return resolveWithExistingAncestor(path.resolve(effectiveCwd, expanded));
+}
+
+function cloneDirState(state: ShellDirState): ShellDirState {
+  return {
+    cwd: state.cwd,
+    prevCwd: state.prevCwd,
+    dirStack: [...state.dirStack],
+  };
+}
+
+function applyDirectoryCommand(tokens: readonly string[], state: ShellDirState): boolean {
+  const binary = path.basename(tokens[0] ?? "");
+  const args = tokens.slice(1);
+
+  if (binary === "cd") {
+    let target: string | undefined;
+    let endOfFlags = false;
+    for (const tok of args) {
+      if (!endOfFlags && tok === "--") {
+        endOfFlags = true;
+        continue;
+      }
+      if (!endOfFlags && (tok === "-L" || tok === "-P" || tok === "-e" || tok === "-@")) {
+        continue;
+      }
+      target = tok;
+      break;
+    }
+    if (target === undefined) {
+      state.prevCwd = state.cwd;
+      state.cwd = resolveWithExistingAncestor(os.homedir());
+      return true;
+    }
+    if (target === "-") {
+      const next = state.prevCwd;
+      state.prevCwd = state.cwd;
+      state.cwd = next;
+      return true;
+    }
+    const next = resolveDirArg(target, state.cwd);
+    state.prevCwd = state.cwd;
+    state.cwd = next;
+    return true;
+  }
+
+  if (binary === "pushd") {
+    let target: string | undefined;
+    let endOfFlags = false;
+    for (const tok of args) {
+      if (!endOfFlags && tok === "--") {
+        endOfFlags = true;
+        continue;
+      }
+      if (!endOfFlags && tok === "-n") {
+        continue;
+      }
+      target = tok;
+      break;
+    }
+    if (target === undefined) {
+      if (state.dirStack.length > 0) {
+        const top = state.dirStack.pop() ?? null;
+        state.dirStack.push(state.cwd);
+        state.prevCwd = state.cwd;
+        state.cwd = top;
+      }
+      return true;
+    }
+    const next = resolveDirArg(target, state.cwd);
+    state.dirStack.push(state.cwd);
+    state.prevCwd = state.cwd;
+    state.cwd = next;
+    return true;
+  }
+
+  if (binary === "popd") {
+    if (state.dirStack.length > 0) {
+      const popped = state.dirStack.pop() ?? null;
+      state.prevCwd = state.cwd;
+      state.cwd = popped;
+    } else {
+      state.cwd = null;
+    }
+    return true;
+  }
+
+  return false;
+}
+
 export function createRepoHygieneGuard(config?: RepoHygieneGuardConfig) {
   const devRepoDir = config?.devRepoDir ?? (process.env.PI_DEV_REPO_DIR || DEV_REPO_DIR);
   const allowedSet = new Set(
@@ -443,24 +610,43 @@ export function createRepoHygieneGuard(config?: RepoHygieneGuardConfig) {
     ),
   );
 
-  function checkForbiddenTarget(rawTarget: string, cwd: string): ToolCallResult {
-    const devRepoRoot = resolveWithExistingAncestor(path.resolve(cwd, devRepoDir));
-    const resolvedTarget = resolveWithExistingAncestor(path.resolve(cwd, rawTarget));
+  function isForbiddenRelPath(relPosix: string): boolean {
+    if (allowedSet.has(relPosix)) {
+      return false;
+    }
+    const segments = relPosix.split("/");
+    const hasForbiddenDir = segments.some((seg) => FORBIDDEN_DIRS.has(seg));
+    const baseName = (segments[segments.length - 1] ?? "").toLowerCase();
+    const hasForbiddenFile = FORBIDDEN_FILES.has(baseName);
+    return hasForbiddenDir || hasForbiddenFile;
+  }
+
+  function checkForbiddenTarget(
+    rawTarget: string,
+    effectiveCwd: string | null,
+    devRepoRoot: string,
+  ): ToolCallResult {
+    const expanded = expandHome(rawTarget);
+    if (effectiveCwd === null && !path.isAbsolute(expanded)) {
+      const normalizedRel = expanded.replaceAll("\\", "/").replace(/^\.\//, "");
+      if (isForbiddenRelPath(normalizedRel)) {
+        return block(
+          `移動先ディレクトリが解決できない状態で禁止対象名（${rawTarget}）への操作を検出したためブロックしました。`,
+        );
+      }
+      return undefined;
+    }
+
+    const absTarget = path.isAbsolute(expanded)
+      ? path.resolve(expanded)
+      : path.resolve(effectiveCwd ?? "", expanded);
+    const resolvedTarget = resolveWithExistingAncestor(absTarget);
     if (!isInsideDir(resolvedTarget, devRepoRoot) || resolvedTarget === devRepoRoot) {
       return undefined;
     }
 
     const relPosix = toPosixRelative(devRepoRoot, resolvedTarget);
-    if (allowedSet.has(relPosix)) {
-      return undefined;
-    }
-
-    const segments = relPosix.split("/");
-    const hasForbiddenDir = segments.some((seg) => FORBIDDEN_DIRS.has(seg));
-    const baseName = (segments[segments.length - 1] ?? "").toLowerCase();
-    const hasForbiddenFile = FORBIDDEN_FILES.has(baseName);
-
-    if (hasForbiddenDir || hasForbiddenFile) {
+    if (isForbiddenRelPath(relPosix)) {
       return block(
         `開発リポジトリ内（${devRepoDir}/${relPosix}）への AI 関連・作業ファイルの配置は禁止されています。外側ハーネスディレクトリ（./.pi/, ./.agents/, ./.work/, ./AGENTS.md 等）へ配置してください。`,
       );
@@ -468,15 +654,123 @@ export function createRepoHygieneGuard(config?: RepoHygieneGuardConfig) {
     return undefined;
   }
 
+  function checkSymlinkCreation(
+    tokens: readonly string[],
+    effectiveCwd: string | null,
+    devRepoRoot: string,
+  ): ToolCallResult {
+    const binary = path.basename(tokens[0] ?? "");
+    if (binary !== "ln") {
+      return undefined;
+    }
+
+    const args = tokens.slice(1);
+    let isSymbolic = false;
+    let targetDir: string | null = null;
+    const positionals: string[] = [];
+    let endOfFlags = false;
+    let i = 0;
+
+    while (i < args.length) {
+      const tok = args[i] ?? "";
+      if (!endOfFlags && tok === "--") {
+        endOfFlags = true;
+        i += 1;
+        continue;
+      }
+      if (!endOfFlags) {
+        if (tok === "--symbolic") {
+          isSymbolic = true;
+          i += 1;
+          continue;
+        }
+        if (tok === "-t" || tok === "--target-directory") {
+          targetDir = args[i + 1] ?? "";
+          i += 2;
+          continue;
+        }
+        if (tok.startsWith("--target-directory=")) {
+          targetDir = tok.slice("--target-directory=".length);
+          i += 1;
+          continue;
+        }
+        if (tok.startsWith("-t") && tok.length > 2) {
+          targetDir = tok.slice(2);
+          i += 1;
+          continue;
+        }
+        if (tok === "-S" || tok === "--suffix") {
+          i += 2;
+          continue;
+        }
+        if (tok.startsWith("--suffix=") || tok.startsWith("--backup=") || (tok.startsWith("-S") && tok.length > 2)) {
+          i += 1;
+          continue;
+        }
+        if (isShortFlagGroup(tok)) {
+          const flags = tok.slice(1);
+          const tIdx = flags.indexOf("t");
+          if (flags.includes("s")) {
+            isSymbolic = true;
+          }
+          if (tIdx !== -1) {
+            if (tIdx < flags.length - 1) {
+              targetDir = flags.slice(tIdx + 1);
+              i += 1;
+            } else {
+              targetDir = args[i + 1] ?? "";
+              i += 2;
+            }
+            continue;
+          }
+          i += 1;
+          continue;
+        }
+      }
+      positionals.push(tok);
+      i += 1;
+    }
+
+    if (!isSymbolic) {
+      return undefined;
+    }
+
+    let dest: string | null = null;
+    if (targetDir !== null) {
+      dest = targetDir;
+    } else if (positionals.length === 1) {
+      dest = null;
+    } else if (positionals.length >= 2) {
+      dest = positionals[positionals.length - 1] ?? null;
+    } else {
+      return undefined;
+    }
+
+    let resolvedDest: string | null;
+    if (dest === null) {
+      resolvedDest = effectiveCwd === null ? null : resolveWithExistingAncestor(effectiveCwd);
+    } else {
+      resolvedDest = resolveDirArg(dest, effectiveCwd);
+    }
+
+    if (resolvedDest === null || isInsideDir(resolvedDest, devRepoRoot)) {
+      return block(
+        `開発リポジトリ内（${devRepoDir}）への symlink 作成は禁止されています。外側ハーネスディレクトリ側で管理してください。`,
+      );
+    }
+    return undefined;
+  }
+
   return function inspectToolCall(event: ToolCallEvent, ctx?: ExtensionContext): ToolCallResult {
     const cwd = ctx?.cwd ?? process.cwd();
+    const devRepoRoot = resolveWithExistingAncestor(path.resolve(cwd, devRepoDir));
 
     if (WRITE_TOOLS.has(event.toolName)) {
       const target = typeof event.input?.path === "string" ? event.input.path.trim() : "";
       if (target.length === 0) {
         return undefined;
       }
-      return checkForbiddenTarget(target, cwd);
+      return checkForbiddenTarget(target, cwd, devRepoRoot);
     }
 
     if (event.toolName === "bash") {
@@ -484,15 +778,44 @@ export function createRepoHygieneGuard(config?: RepoHygieneGuardConfig) {
       if (command.trim().length === 0) {
         return undefined;
       }
-      for (const rawSegment of splitShellSegments(command)) {
-        const segment = tokenizeSegment(rawSegment);
+      const stateStack: ShellDirState[] = [];
+      let state: ShellDirState = {
+        cwd: resolveWithExistingAncestor(cwd),
+        prevCwd: resolveWithExistingAncestor(cwd),
+        dirStack: [],
+      };
+
+      for (const entry of splitShellEntries(command)) {
+        if (entry.kind === "push_subshell") {
+          stateStack.push(cloneDirState(state));
+          continue;
+        }
+        if (entry.kind === "pop_subshell") {
+          const previous = stateStack.pop();
+          if (previous) {
+            state = previous;
+          }
+          continue;
+        }
+
+        const segment = tokenizeSegment(entry.raw);
         for (const redirectTarget of segment.redirectTargets) {
-          const blocked = checkForbiddenTarget(redirectTarget, cwd);
+          const blocked = checkForbiddenTarget(redirectTarget, state.cwd, devRepoRoot);
           if (blocked) {
             return blocked;
           }
         }
         const tokens = stripLeadingAssignmentsAndWrappers(segment.tokens);
+        if (tokens.length === 0) {
+          continue;
+        }
+        if (applyDirectoryCommand(tokens, state)) {
+          continue;
+        }
+        const symlinkBlocked = checkSymlinkCreation(tokens, state.cwd, devRepoRoot);
+        if (symlinkBlocked) {
+          return symlinkBlocked;
+        }
         const binary = path.basename(tokens[0] ?? "");
         if (!SHELL_MUTATORS.has(binary)) {
           continue;
@@ -501,7 +824,7 @@ export function createRepoHygieneGuard(config?: RepoHygieneGuardConfig) {
           if (!isCandidatePathToken(arg)) {
             continue;
           }
-          const blocked = checkForbiddenTarget(arg, cwd);
+          const blocked = checkForbiddenTarget(arg, state.cwd, devRepoRoot);
           if (blocked) {
             return blocked;
           }

@@ -125,6 +125,18 @@ describe("adopt-outer-harness skill and blueprints", () => {
         "mkdir -p app-repo/.pi",
         "echo x > app-repo/AGENTS.md",
         "ln -s ../AGENTS.md app-repo/AGENTS.md",
+        "cd app-repo && mkdir -p .pi",
+        "cd app-repo && echo x > AGENTS.md",
+        "(cd app-repo && mkdir -p .work)",
+        "pushd app-repo && touch CLAUDE.md",
+        'cd "$UNKNOWN_DIR" && mkdir -p .pi',
+        "ln -s ../AGENTS.md app-repo/context.md",
+        "ln -sf ../docs/spec.md app-repo/spec.md",
+        "ln -s ../AGENTS.md app-repo",
+        "ln -s -t app-repo ../AGENTS.md",
+        "ln --symbolic --target-directory=app-repo/src ../AGENTS.md",
+        "cd app-repo && ln -s ../AGENTS.md",
+        'cd "$UNKNOWN_DIR" && ln -s ../AGENTS.md context.md',
       ]) {
         const res = inspect({ toolName: "bash", input: { command: cmd } }, ctx);
         assert.equal(res?.block, true, `expected bash block for: ${cmd}`);
@@ -140,7 +152,15 @@ describe("adopt-outer-harness skill and blueprints", () => {
         assert.equal(res, undefined, `expected write allow for ${rel}`);
       }
 
-      for (const cmd of ["git -C app-repo status --short", "mkdir -p .work"]) {
+      for (const cmd of [
+        "git -C app-repo status --short",
+        "mkdir -p .work",
+        "(cd app-repo && git status) && mkdir -p .work",
+        "cd app-repo && cd .. && mkdir -p .work",
+        "cd app-repo && mkdir -p src/newdir",
+        "ln -s app-repo/src/index.ts ./shortcut.ts",
+        "ln -s ./docs/guide.md ./guide-link.md",
+      ]) {
         const res = inspect({ toolName: "bash", input: { command: cmd } }, ctx);
         assert.equal(res, undefined, `expected bash allow for: ${cmd}`);
       }
