@@ -168,6 +168,7 @@ describe("leanHarnessExtension", () => {
 describe("package manifest, prompt template, and skills", () => {
   const expectedAutoSkills = ["blast-radius", "commit-and-pr", "no-comments", "tdd"];
   const expectedExplicitSkills = [
+    "adopt-outer-harness",
     "architect",
     "arena",
     "bootstrap-devex",
@@ -238,7 +239,7 @@ describe("package manifest, prompt template, and skills", () => {
     assert.match(match[1] ?? "", /^description:\s+\S+/m);
   });
 
-  it("ships all 23 skills with valid frontmatter, invocation policy, working links, and no stale agy references", async () => {
+  it("ships all 24 skills with valid frontmatter, invocation policy, working links, and no stale agy references", async () => {
     const { readdirSync } = await import("node:fs");
     const skillsDir = path.join(repoRoot, "skills");
     const actualDirs = readdirSync(skillsDir, { withFileTypes: true })

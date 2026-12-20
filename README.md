@@ -1,6 +1,6 @@
 # pi-lean-harness
 
-AI slop に強い Pi コーディングエージェント向けパッケージ（`pi install git:...`）です。`gemini-plugins` から厳選した最小防壁・軽量 CLI・23 スキルを、単一のゼロ依存パッケージとして統合しています。
+AI slop に強い Pi コーディングエージェント向けパッケージ（`pi install git:...`）です。`gemini-plugins` から厳選した最小防壁・軽量 CLI・24 スキルを、単一のゼロ依存パッケージとして統合しています。
 
 * 実行時依存ゼロ、ビルド工程なし（拡張は Pi の `jiti` で直接読込、CLI は Node.js `>=22.18.0` の標準 ESM `.mjs` で `node_modules` 配下からも動作）。
 * インストール時のライフサイクルスクリプトなし、実行時の外部ネットワーク呼び出しなし。
@@ -25,16 +25,16 @@ AI slop に強い Pi コーディングエージェント向けパッケージ�
    * [scripts/holdout-eval.mjs](scripts/holdout-eval.mjs): ワークスペース外（既定 `~/.local/state/agent-holdouts/<repo-slug>/`、`PI_HOLDOUT_DIR` 可）の受入契約ロック・SHA-256 検証・証拠 JSON 生成。
    * [scripts/devex-doctor.mjs](scripts/devex-doctor.mjs): Day-0 DevEx 監査と決定的ポートスロット計算。
    * [scripts/isolate-worktree.mjs](scripts/isolate-worktree.mjs): 所有権メタデータ（`.pi-isolate-meta.json`）付きの一時 `git worktree` 作成・`pi -p --no-session` 実行（非対応時は単一セッションフォールバック）・安全清掃。
-5. **23 スキル（常時コスト極小設計）**
+5. **24 スキル（常時コスト極小設計）**
    * **自動発火コア 4 スキル**（起動時は名前＋説明文のみ注入）:
      * `tdd` — 失敗テスト先行のバグ修正手順
      * `blast-radius` — `grep` を越える影響範囲追跡と確信度ラダー実行証明
      * `commit-and-pr` — 検証済み小単位コミット、GitHub（`gh pr`）・GitLab（`glab mr`、セルフホスト含む）・到達不可時のローカル Markdown MR（`.work/mr/<sanitized-branch>.md`）縮退
      * `no-comments` — コメント・抑止ディレクティブの独立監査基準精査と構造修正
-   * **明示起動のみ 19 スキル**（`disable-model-invocation: true`、常時コンテキスト消費 0、`/skill:<name>` で呼び出し）:
+   * **明示起動のみ 20 スキル**（`disable-model-invocation: true`、常時コンテキスト消費 0、`/skill:<name>` で呼び出し）:
      * 信頼性・自律検証: `take-the-helm`, `deep-research`, `reflect`, `interrogate`, `figure-it-out`, `work-record`, `holdout-eval`, `arena`
      * 設計・思考・運用: `architect`, `reframe`, `why`, `ketchup`, `technical-writing`, `incident-postmortem`
-     * 初期構築・規律: `bootstrap-devex`, `create-verification-skill`, `create-formal-verification-skill`, `no-prose`, `correct`
+     * 初期構築・規律: `bootstrap-devex`, `adopt-outer-harness`, `create-verification-skill`, `create-formal-verification-skill`, `no-prose`, `correct`
 
 ## インストールと使い方
 
@@ -56,6 +56,14 @@ pi install ./
 * `/deslop`（または `/deslop src/foo.ts`）でスコープ限定クリーンアップを実行する。
 * `/skill:<name>` で任意の明示起動スキル（例: `/skill:interrogate`, `/skill:why`, `/skill:ketchup`）を呼び出す。
 
+### レガシー／制限付きリポジトリ（外側ハーネス構成）
+
+通常のリポジトリは従来どおり開発リポジトリ直下で `pi` を起動します。開発リポジトリ内へ AI 関連ファイルを置けない 1:1 外側ハーネス構成（`~/proj-harness/<dev-repo>/`）の場合は以下で導入します:
+
+1. `pi-lean-harness` をグローバル導入する（`pi install git:github.com/tonny-lec/pi-lean-harness` またはローカルクローン `pi install ./`）。
+2. `<dev-repo>/` ではなく外側ハーネスディレクトリ（`~/proj-harness/`）で `pi` を起動する。
+3. `/skill:adopt-outer-harness` を実行し、既存フックの棚卸し・変換、`.pi/extensions/repo-hygiene-guard.ts` 設置、外側 `AGENTS.md` / `.work/` 規約を整える。
+
 ## 既知の制限と信頼境界
 
 * **信頼境界（重要）**: `tool_call` ガード・`work-record.mjs`・`holdout-eval.mjs` は、同一 OS ユーザー環境での**誤操作・誤参照・事故防止**を目的とした軽量機構です。同一権限のシェルを持つ敵対的プロセスに対する OS レベルの機密隔離や独立監査保証は提供しません。
@@ -71,7 +79,7 @@ pi install ./
 npm test
 ```
 
-`node --test tests/*.test.ts` をゼロ依存で実行し、ガイダンス冪等性・抑止パッチ検知・`tool_call` ハードブロック・`agent_before_settle` コンフリクト停止・全 4 CLI・`package.json`・全 23 スキルの frontmatter / リンク整合・旧 `agy` 参照残存ゼロを検証します。
+`node --test tests/*.test.ts` をゼロ依存で実行し、ガイダンス冪等性・抑止パッチ検知・`tool_call` ハードブロック・`agent_before_settle` コンフリクト停止・全 4 CLI・`package.json`・全 24 スキルの frontmatter / リンク整合・旧 `agy` 参照残存ゼロを検証します。
 
 ### Pi 実機スモークテスト（`pi` 導入環境）
 
