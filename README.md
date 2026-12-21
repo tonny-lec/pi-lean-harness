@@ -36,6 +36,7 @@ AI slop に強い Pi コーディングエージェント向けパッケージ�
      * 信頼性・自律検証: `take-the-helm`, `deep-research`, `reflect`, `interrogate`, `figure-it-out`, `work-record`, `holdout-eval`, `arena`
      * 設計・思考・運用: `architect`, `reframe`, `why`, `ketchup`, `technical-writing`, `incident-postmortem`
      * 初期構築・規律: `bootstrap-devex`, `adopt-outer-harness`, `create-verification-skill`, `create-formal-verification-skill`, `no-prose`, `correct`
+   * 状況別ルーティング・紛らわしいスキルの使い分け・呼び出し例は [docs/skills-guide.md](docs/skills-guide.md) を参照してください。
 
 ## インストールと使い方
 
@@ -80,7 +81,7 @@ pi install ./
 npm test
 ```
 
-`node --test tests/*.test.ts` をゼロ依存で実行し、ガイダンス冪等性・抑止パッチ検知・`tool_call` ハードブロック・`agent_before_settle` コンフリクト停止・全 4 CLI・`package.json`・全 24 スキルの frontmatter / リンク整合・旧 `agy` 参照残存ゼロを検証します。
+`node --test tests/*.test.ts` をゼロ依存で実行し、ガイダンス冪等性・抑止パッチ検知・`tool_call` ハードブロック・`agent_before_settle` コンフリクト停止・全 4 CLI・`package.json`・全 24 スキルの frontmatter / リンク整合・[docs/skills-guide.md](docs/skills-guide.md) の網羅 / リンク整合・旧 `agy` 参照残存ゼロを検証します。
 
 ### Pi 実機スモークテスト（`pi` 導入環境）
 

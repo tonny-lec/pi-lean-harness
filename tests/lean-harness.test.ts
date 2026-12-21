@@ -337,4 +337,95 @@ describe("package manifest, prompt template, and skills", () => {
       }
     }
   });
+
+  it("covers all 24 skills and /deslop in docs/skills-guide.md with valid links and invocation labels", () => {
+    const guidePath = path.join(repoRoot, "docs/skills-guide.md");
+    assert.equal(existsSync(guidePath), true, "missing docs/skills-guide.md");
+    const guide = readFileSync(guidePath, "utf8");
+
+    const readme = readFileSync(path.join(repoRoot, "README.md"), "utf8");
+    assert.match(readme, /\]\(\.?\/?docs\/skills-guide\.md\)/, "README.md must link to docs/skills-guide.md");
+
+    const headingMatches = [...guide.matchAll(/^### `([a-z0-9-]+)`$/gm)];
+    const documentedSkills = headingMatches.map((m) => m[1] ?? "");
+    const uniqueDocumented = new Set(documentedSkills);
+    assert.equal(
+      uniqueDocumented.size,
+      documentedSkills.length,
+      "duplicate skill heading found in docs/skills-guide.md",
+    );
+
+    const expectedAll = [...expectedAutoSkills, ...expectedExplicitSkills].sort();
+    assert.deepEqual([...documentedSkills].sort(), expectedAll);
+
+    const sections = new Map<string, string>();
+    for (let i = 0; i < headingMatches.length; i++) {
+      const current = headingMatches[i];
+      const skillName = current?.[1];
+      const start = current?.index ?? 0;
+      if (!skillName) {
+        continue;
+      }
+      const nextHeading = /\n###? /.exec(guide.slice(start + (current[0]?.length ?? 0)));
+      const end = nextHeading ? start + (current[0]?.length ?? 0) + nextHeading.index : guide.length;
+      sections.set(skillName, guide.slice(start, end));
+    }
+
+    for (const skillName of expectedAll) {
+      const section = sections.get(skillName) ?? "";
+      const expectedLabel = expectedAutoSkills.includes(skillName) ? "自動発火" : "明示起動";
+      assert.ok(
+        section.includes(expectedLabel),
+        `docs/skills-guide.md section for ${skillName} must label invocation mode as ${expectedLabel}`,
+      );
+      assert.ok(
+        section.includes(`(../skills/${skillName}/SKILL.md)`),
+        `docs/skills-guide.md section for ${skillName} must link to ../skills/${skillName}/SKILL.md`,
+      );
+    }
+
+    const deslopMatch = /^### `\/deslop`/m.exec(guide);
+    assert.ok(deslopMatch, "docs/skills-guide.md must include a /deslop section");
+    const deslopStart = deslopMatch.index;
+    const deslopNext = /\n###? /.exec(guide.slice(deslopStart + deslopMatch[0].length));
+    const deslopEnd = deslopNext
+      ? deslopStart + deslopMatch[0].length + deslopNext.index
+      : guide.length;
+    const deslopSection = guide.slice(deslopStart, deslopEnd);
+    assert.ok(
+      deslopSection.includes("(../prompts/deslop.md)"),
+      "docs/skills-guide.md /deslop section must link to ../prompts/deslop.md",
+    );
+
+    const stalePatterns = [
+      "invoke_subagent",
+      "~/.gemini/config/plugins",
+      "autonomy-policy.json",
+      "reliability-guardrail.py",
+      "work-record.py",
+      "holdout-eval.py",
+      "devex-doctor.py",
+    ];
+    for (const stale of stalePatterns) {
+      assert.equal(
+        guide.includes(stale),
+        false,
+        `stale agy reference "${stale}" found in docs/skills-guide.md`,
+      );
+    }
+
+    const linkPattern = /\]\((\.{1,2}\/[^)#]+)(?:#[^)]+)?\)/g;
+    for (const match of guide.matchAll(linkPattern)) {
+      const targetRel = match[1];
+      if (!targetRel) {
+        continue;
+      }
+      const resolved = path.resolve(path.dirname(guidePath), targetRel);
+      assert.equal(
+        existsSync(resolved),
+        true,
+        `broken relative link "${targetRel}" in docs/skills-guide.md`,
+      );
+    }
+  });
 });
