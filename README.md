@@ -10,8 +10,9 @@ AI slop に強い Pi コーディングエージェント向けパッケージ�
 1. **極薄の常時ガイダンス**（[src/guidance.ts](src/guidance.ts)）
    * `before_agent_start` で `[pi-lean-harness]` ブロックを 1 回だけ冪等追記します（`systemPromptOptions.appendSystemPrompt` / `forceSystemPrompt` 優先、旧 Pi 向け `{ systemPrompt }` フォールバック対応）。
    * 絶対禁止で能力を削るのではなく、最小差分・規約維持・抑止ディレクティブ回避・検証実行・未検証項目の明示を求めます。
+   * 調査・編集・検証・作業ブランチでのコミット等の可逆操作は先回り確認で止まらず自律実行し、確認は不可逆操作（デフォルトブランチ直操作・PR/MR マージ/クローズ・履歴書換え・未コミット変更破棄・本番破壊等）と本質的な曖昧さのみ（1 回に集約、明示指示済みの操作は再確認しない）に限定します。
 2. **最小ハードブロック防壁とパッチアドバイザリ**
-   * `tool_call`（[src/tool-guard.ts](src/tool-guard.ts)）: 対話確認 UI は使わず、明確に危険な操作のみをブロックします。
+   * `tool_call`（[src/tool-guard.ts](src/tool-guard.ts)）: 対話確認・カウントダウン付きダイアログは使わず、明確に危険な操作のみを非対話でハードブロックします。
      * 機密ファイル読取/編集（`.env` / `.env.*` ※`.env.example` 等テンプレートは許可、SSH 秘密鍵、`*.pem`/`*.p12`/`*.pfx`、`~/.aws/credentials` 等）
      * トークン露出コマンド（`gh auth token`, `gh auth status -t/--show-token`, `glab auth status -t/--show-token`, `glab config get token`）
      * 危険な Git / シェル操作（`git commit/push --no-verify`, `git commit -n`, 生 `git push --force`/`-f`/`--all`/`--mirror`/`+refspec` ※`--force-with-lease` は許可、`rm` の再帰＋強制併用 `-rf`/`-r -f`）

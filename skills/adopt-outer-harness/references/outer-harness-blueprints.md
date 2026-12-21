@@ -56,6 +56,8 @@
 
 ### Layer 3 変換用 Pi 拡張スケルトン（外部依存ゼロ）
 
+Layer 3 拡張では対話確認・カウントダウン付きダイアログ（`ctx.ui.confirm` 等）は使わず、非対話ハードブロック（`{ block: true, reason }`）または `tool_result` 処理に限定します。
+
 ```ts
 interface MinimalToolEvent {
   readonly toolName: string;
@@ -987,7 +989,7 @@ git -C ./<dev-repo> status --short
 
 ### 5.3 既存フックがある場合のチェーンラッパー例（`./hooks/pre-push`）
 
-既存フック（`.githooks/pre-push` や `.git/hooks/pre-push` 等）を壊さないよう、外側チェックの後に既存フックへ引き継ぎます。
+既存フック（`.githooks/pre-push` や `.git/hooks/pre-push` 等）を壊さないよう、外側チェックの後に既存フックへ引き継ぎます。`core.hooksPath` を切り替えると `.git/hooks/` 配下の他フック（`pre-commit` / `commit-msg` 等）も参照されなくなるため、5.1 の事前確認で**全有効フックを棚卸し**し、同じラッパー構成で引数・標準入力・終了コード（再帰呼出なし）を保ったまま全対象をチェーンしてください。
 
 ```sh
 #!/bin/sh

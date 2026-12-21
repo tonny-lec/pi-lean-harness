@@ -20,6 +20,12 @@ describe("applyLeanGuidance", () => {
     assert.ok(LEAN_GUIDANCE_BLOCK.startsWith(LEAN_GUIDANCE_MARKER));
   });
 
+  it("allows autonomous reversible execution and restricts confirmation to irreversible actions", () => {
+    assert.match(LEAN_GUIDANCE_BLOCK, /可逆操作は先回り確認で止まらず自律実行/);
+    assert.match(LEAN_GUIDANCE_BLOCK, /不可逆操作/);
+    assert.match(LEAN_GUIDANCE_BLOCK, /明示指示済みの操作は再確認しない/);
+  });
+
   it("sets appendSystemPrompt when initially empty", () => {
     const event: BeforeAgentStartEvent = {
       systemPromptOptions: {},

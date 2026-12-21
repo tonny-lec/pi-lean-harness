@@ -134,6 +134,12 @@ function cmdCleanup(flags) {
 
   const meta = JSON.parse(readFileSync(metaPath, "utf8"));
   const status = runGit(worktreePath, ["status", "--short"]);
+  if (status.status !== 0 && flags.force !== true) {
+    fail(
+      `Failed to inspect worktree git status (exit ${String(status.status)}). Pass --force to discard.`,
+      1,
+    );
+  }
   const dirtyLines =
     status.status === 0
       ? status.stdout

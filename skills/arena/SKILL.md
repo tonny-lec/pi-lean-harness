@@ -40,4 +40,4 @@ disable-model-invocation: true
 ## Phase F: Verify & Cleanup（実物検証と清掃）
 
 * 統合後の成果物を必ず実コード・実テスト・実コマンドで検証する。
-* 完了後は全候補 worktree を `node ../../scripts/isolate-worktree.mjs cleanup --worktree <path>` で清掃する（未採用候補の差分を破棄する場合は確認後に `--force` を付ける）。
+* 採用案の適用・検証が完了したら、本タスクで `isolate-worktree.mjs create` した使い捨て候補 worktree は確認なしで `node ../../scripts/isolate-worktree.mjs cleanup --worktree <path> --force` で清掃する（未統合の独自作業を含む可能性がある別 worktree には `--force` を使わない）。

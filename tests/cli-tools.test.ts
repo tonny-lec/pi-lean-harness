@@ -406,5 +406,24 @@ describe("zero-dependency ESM CLIs", () => {
     ]);
     assert.equal(forced.status, 0, forced.stderr);
     assert.equal(existsSync(created.worktreePath), false);
+
+    // Fails closed when git status cannot inspect a managed worktree.
+    const brokenRes = runNode(isolateCli, [
+      "create",
+      "--slug",
+      "verify-broken",
+      "--repo",
+      repo,
+      "--base-dir",
+      wtBase,
+    ]);
+    assert.equal(brokenRes.status, 0, brokenRes.stderr);
+    const broken = JSON.parse(brokenRes.stdout) as { worktreePath: string };
+    rmSync(path.join(broken.worktreePath, ".git"), { force: true });
+    const refused = runNode(isolateCli, ["cleanup", "--worktree", broken.worktreePath]);
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /Failed to inspect worktree git status/);
+    assert.equal(existsSync(broken.worktreePath), true);
+    rmSync(broken.worktreePath, { recursive: true, force: true });
   });
 });

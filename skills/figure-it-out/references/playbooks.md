@@ -38,7 +38,7 @@
 * **原則**: 実装者自身の「直った」を信用せず、第三者検証とパッチ単位の整合確認を経て着地する。詳細手順は [commit-and-pr](../../commit-and-pr/SKILL.md) に従う。
 1. **Opening a PR / MR**: `/deslop` と [no-comments](../../no-comments/SKILL.md) 通過後、`type(scope): subject` と 40 行以内・6 見出しの本文で作成する（GitLab 到達不可時は `.work/mr/<sanitized-branch>.md` へ縮退）。
 2. **Babysit**: 勝手な `rebase` / `force-push` は禁止し、コンフリクト→スレッド→CI 順で対処する。
-3. **Shipping**: 独立検証の `PASS` / `PASS+NOTES` を下位から連続確認し、リベース後は `git patch-id` でパッチ実質を照合する。人間承認の下でボトムアップに統合し、実マージ状態を必ず読み返して確認する。
+3. **Shipping**: 独立検証の `PASS` / `PASS+NOTES` を下位から連続確認し、リベース後は `git patch-id` でパッチ実質を照合する。対象スタックと操作を特定した 1 回の一括承認（または明示指示）の下でボトムアップに連続統合し、実マージ状態を必ず読み返して確認する。
 
 ## 6. Session Pickup, Pause Safely & Worktree Cleanup（再開・安全中断・清掃）
 * **Session Pickup（引継ぎ再開）**:
@@ -46,4 +46,4 @@
 * **Pause Safely（安全な中断）**:
   途中終了時は一時実験変更やゾンビプロセスを残さず、未コミット作業を 1 つの明確な `wip:` コミットへ退避する（破損時は本文に 1 行明記、新規 PR/MR・push は禁止）。`node scripts/work-record.mjs checkpoint` と再開ノートを残す。
 * **Worktree Cleanup（worktree 清掃）**:
-  `df -h` と `git worktree list` の実測をもとにマージ済み・非使用・クリーン対象のみ候補化し、未コミット変更や使用中の worktree は必ず人間確認を取ってから削除する。
+  `df -h` と `git worktree list` の実測をもとにマージ済み・非使用・クリーン対象は確認なしで自律清掃する。未コミット変更や使用中の worktree のみ差分と理由を 1 回に集約して提示し、人間確認を取ってから削除する。

@@ -98,6 +98,24 @@ describe("leanHarnessExtension", () => {
     assert.equal(result?.block, true);
   });
 
+  it("never calls interactive confirmation UI APIs in extension or src modules", async () => {
+    const { readdirSync } = await import("node:fs");
+    const files = [
+      path.join(repoRoot, "extensions", "lean-harness.ts"),
+      ...readdirSync(path.join(repoRoot, "src"))
+        .filter((name) => name.endsWith(".ts"))
+        .map((name) => path.join(repoRoot, "src", name)),
+    ];
+    for (const filePath of files) {
+      const content = readFileSync(filePath, "utf8");
+      assert.equal(
+        /\bui\.(?:confirm|select)\b/.test(content),
+        false,
+        `unexpected interactive UI call in ${path.relative(repoRoot, filePath)}`,
+      );
+    }
+  });
+
   it("injects exactly one guidance block across consecutive before_agent_start calls", async () => {
     const mock = createMockPi();
     leanHarnessExtension(mock.api);

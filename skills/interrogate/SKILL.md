@@ -11,7 +11,7 @@ disable-model-invocation: true
 ## 1. スコープと意図の確定（Frame）
 
 1. ユーザー指定の差分・ファイル・設計をスコープとする。指定がない場合はベースブランチ（既定 `main`）との分岐点から現在の作業ツリーまでを対象とする。
-2. コミット履歴・PR/MR 説明・ユーザー依頼文から「この変更が満たすべき意図（Intent）」を数行で明文化する。意図が曖昧で判定不能な場合は着手前にユーザーへ確認する。
+2. コミット履歴・PR/MR 説明・ユーザー依頼文から「この変更が満たすべき意図（Intent）」を推測・明文化する。手掛かりが全くなく判定不能な場合のみ着手前に 1 回だけユーザーへ確認する。
 
 ## 2. 隔離環境での検証展開（Fan Out）
 
@@ -37,7 +37,7 @@ disable-model-invocation: true
    * その異常が「確定した意図（Intent）」を破っていること。
 3. 同一の根本原因から派生した複数指摘は 1 件に統合する。
 4. **未検証仮説の選別（非ブロッキング・最大 3 件）**: 最小観測（`file:line`）と再現障壁が揃うもののみ採用し、Findings 件数には含めない。
-5. 完了後は `node ../../scripts/isolate-worktree.mjs cleanup --worktree <path>` で一時 worktree を清掃する（未コミットの検証スクリプトを残す必要がある場合は事前に内容を確認してから `--force` を付ける）。
+5. 指摘・根拠を親側へ記録・再検証し終えたら、本タスクで `isolate-worktree.mjs create` した一時 worktree は確認なしで `node ../../scripts/isolate-worktree.mjs cleanup --worktree <path> --force`（クリーンなら `--force` なし）で清掃する。
 
 ## 4. 報告形式
 

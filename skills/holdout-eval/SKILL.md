@@ -19,7 +19,7 @@ disable-model-invocation: true
 ## 2. 3 セッション分離ワークフロー
 
 1. **Session 1（起案 → 人間承認 → 隔離ロック）**:
-   * Spec/QA 視点で `template` から下書きを起案し、人間承認後に `lock` を実行してリポジトリ外へ SHA-256・`lock_id`・`0444` で保存する。作業ツリー上の下書きは削除する。
+   * Spec/QA 視点で `template` から下書きを起案し、1 回の人間承認後に `lock` を実行してリポジトリ外へ SHA-256・`lock_id`・`0444` で保存する（当該ターンで受入基準がユーザーから明示提示・承認済みの場合は二重確認せずそのまま `lock` する）。作業ツリー上の下書きは削除する。
    * `--work-record` を渡すと [work-record](../work-record/SKILL.md) が `HOLDOUT_LOCKED` へ遷移する。
 2. **Session 2（盲検実装）**:
    * 実装セッションは `.work/<task-id>.json` の `snapshot` と公開テストだけを見て実装する（Holdout 本文の直接参照は `tool_call` ガードでブロックされる）。
@@ -33,7 +33,7 @@ disable-model-invocation: true
 # 1. Holdout 下書きテンプレート生成
 node ../../scripts/holdout-eval.mjs template --task-id feat-auth --output /tmp/feat-auth-holdout.md
 
-# 2. 人間承認後、リポジトリ外へロックし work-record を HOLDOUT_LOCKED へ同期
+# 2. 承認後（明示提示済みならそのまま）、リポジトリ外へロックし work-record を HOLDOUT_LOCKED へ同期
 node ../../scripts/holdout-eval.mjs lock \
   --draft /tmp/feat-auth-holdout.md \
   --repo . \
