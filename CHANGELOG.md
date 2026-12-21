@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0-rc.3] - 2026-12-21
+
+承認疲れを抑えるため、可逆操作の自律実行・不可逆確認の 1 回集約・非対話方針へ整理したプレリリースです（`main` 未マージ）。
+
+### Changed
+- `src/guidance.ts`: 可逆操作（調査・編集・検証・作業ブランチコミット等）を先回り確認なしで自律実行し、確認停止を不可逆操作と仕様上の本質的な曖昧さのみ（1 回集約・明示指示済みは再確認しない）に限定する指針を追記。
+- `skills/`（`commit-and-pr`, `no-comments`, `adopt-outer-harness`, `figure-it-out`, `take-the-helm`, `holdout-eval`, `reflect`, `arena`, `interrogate`）および `README.md`: 可逆操作の自律実行・不可逆操作の 1 回一括承認・二重確認廃止・対話／カウントダウン付きダイアログ不使用方針を統一。
+- `tests/`: ガイダンス自律実行方針、拡張・`src/*.ts`・`repo-hygiene-guard.ts` 雛形の `ui.confirm` / `ui.select` 不使用保証、および `isolate-worktree.mjs cleanup` の fail-closed 回帰テストを追加。
+
+### Fixed
+- `scripts/isolate-worktree.mjs`: `cleanup` 実行時に `git status --short` が失敗した場合、クリーン扱いせず `--force` 未指定なら終了するよう fail-closed 化。
+
 ## [0.2.0-rc.2] - 2026-12-21
 
 PR #4 の Codex P2 レビュー指摘 3 件に対応したプレリリースです（`main` 未マージ）。

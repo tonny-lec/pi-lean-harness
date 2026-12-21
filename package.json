@@ -1,6 +1,6 @@
 {
   "name": "pi-lean-harness",
-  "version": "0.2.0-rc.2",
+  "version": "0.2.0-rc.3",
   "description": "Lean AI Slop-resistant Pi coding agent package tuned for gpt-6.2-sol (medium).",
   "type": "module",
   "keywords": [
