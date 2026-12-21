@@ -379,14 +379,14 @@ export function formatSuppressionAdvisory(options: {
   const remaining = options.findings.length - visible.length;
   const summary =
     remaining > 0
-      ? `${visible.join(", ")} (+${String(remaining)} more)`
+      ? `${visible.join(", ")} (ほか${String(remaining)}件)`
       : visible.join(", ");
   const target =
     options.filePath !== null && options.filePath.length > 0
-      ? ` in ${options.filePath}`
+      ? `（${options.filePath}）`
       : "";
 
-  return `[pi-lean-harness] Newly added suppression directive(s)${target}: ${summary}. Prefer fixing the underlying issue unless this suppression is explicitly requested or justified by a hard constraint.`;
+  return `[pi-lean-harness] 新規追加された抑止ディレクティブを検出しました${target}: ${summary}。明示依頼または回避不能な外部制約がない限り、抑止ではなく根本原因の修正を優先してください。`;
 }
 
 export function inspectEditToolResult(

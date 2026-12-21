@@ -84,6 +84,17 @@ describe("adopt-outer-harness skill and blueprints", () => {
       markdown,
     );
     assert.ok(match?.[1], "missing repo-hygiene-guard.ts blueprint code block");
+    assert.equal(
+      /\bui\.(?:confirm|select)\b/.test(match[1]),
+      false,
+      "repo-hygiene-guard.ts blueprint must not use interactive ui.confirm/ui.select",
+    );
+    assert.match(markdown, /カウントダウン付きダイアログ/);
+    const skillText = readFileSync(
+      path.join(repoRoot, "skills", "adopt-outer-harness", "SKILL.md"),
+      "utf8",
+    );
+    assert.match(skillText, /カウントダウン付きダイアログ/);
 
     const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "pi-outer-guard-"));
     try {

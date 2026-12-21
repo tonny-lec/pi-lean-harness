@@ -336,7 +336,7 @@ describe("inspectEditToolResult", () => {
       filePath: "src/many.ts",
       findings,
     });
-    assert.match(message, /in src\/many\.ts:/);
-    assert.match(message, /\(\+2 more\)/);
+    assert.match(message, /（src\/many\.ts）:/);
+    assert.match(message, /\(ほか2件\)/);
   });
 });

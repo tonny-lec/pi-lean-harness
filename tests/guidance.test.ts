@@ -20,6 +20,12 @@ describe("applyLeanGuidance", () => {
     assert.ok(LEAN_GUIDANCE_BLOCK.startsWith(LEAN_GUIDANCE_MARKER));
   });
 
+  it("allows autonomous reversible execution and restricts confirmation to irreversible actions", () => {
+    assert.match(LEAN_GUIDANCE_BLOCK, /可逆操作は先回り確認で止まらず自律実行/);
+    assert.match(LEAN_GUIDANCE_BLOCK, /不可逆操作/);
+    assert.match(LEAN_GUIDANCE_BLOCK, /明示指示済みの操作は再確認しない/);
+  });
+
   it("sets appendSystemPrompt when initially empty", () => {
     const event: BeforeAgentStartEvent = {
       systemPromptOptions: {},
@@ -91,6 +97,21 @@ describe("applyLeanGuidance", () => {
   it("returns block cleanly for empty fallback systemPrompt", () => {
     const result = applyLeanGuidance({ systemPrompt: "   " });
     assert.deepEqual(result, { systemPrompt: LEAN_GUIDANCE_BLOCK });
+  });
+
+  it("does not touch lazy event.systemPrompt getter when systemPromptOptions is provided", () => {
+    let getterCalled = false;
+    const event: BeforeAgentStartEvent = {
+      systemPromptOptions: { appendSystemPrompt: "Base" },
+      get systemPrompt() {
+        getterCalled = true;
+        throw new Error("getter should not be accessed when systemPromptOptions exists");
+      },
+    };
+    const result = applyLeanGuidance(event);
+    assert.equal(result, undefined);
+    assert.equal(getterCalled, false);
+    assert.equal(event.systemPromptOptions?.appendSystemPrompt, `Base\n\n${LEAN_GUIDANCE_BLOCK}`);
   });
 
   it("returns undefined when neither systemPromptOptions nor systemPrompt is present", () => {

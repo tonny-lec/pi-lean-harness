@@ -38,8 +38,9 @@ disable-model-invocation: true
 
 1. **Layer 1（グローバル `pi-lean-harness` と重複）**: 最小ガイダンス（`before_agent_start`）、`edit` 追加行のコメント型抑止警告、`/deslop` など、導入済み `pi-lean-harness` が既にカバーしているルール（将来・別途追加される汎用ガード含む）は**重複削除**する。
 2. **Layer 2（エージェント非依存の Git / リポジトリ検証）**: `pre-commit` / `pre-push` 等のチェックは外側 `./hooks/` へ配置し、`git -C ./<dev-repo> config --local core.hooksPath ../hooks` で接続する。
-   * 既存の `core.hooksPath` や実行可能な `.git/hooks/*` が既に存在する場合は**無断上書き禁止**。既存フックを壊さないチェーンラッパー方式にするか、人間に確認する。
+   * 切替前に既存の `core.hooksPath` と `.git/hooks/` 配下の**全有効フック**（`pre-commit`, `commit-msg`, `pre-push` 等）を棚卸しする。既存フックを無断上書き・無効化せず、引数・標準入力・終了コードを保持するチェーンラッパー方式を既定とする。チェーン化できない競合がある場合のみ人間に確認する。
 3. **Layer 3（プロジェクト固有の Pi 実行時フック）**: 特定パス編集ガード、編集後自動フォーマット/Lint、独自コンテキスト注入などは、`.pi/extensions/*.ts`（`tool_call` / `tool_result` / `before_agent_start` / `agent_before_settle`）へ変換する。
+   * Layer 3 拡張では対話確認・カウントダウン付きダイアログ（`ctx.ui.confirm` 等）は使わず、明確な禁止事項の非対話ハードブロック（`{ block: true, reason }`）または編集後チェックに限定する。
 4. **Layer 4（非機械判定の判断基準・資料）**: 設計原則やドメイン固有手順のみ `AGENTS.md` / `docs/` / `.agents/skills/` へ整理する。
 
 * 機械強制できる制約を `AGENTS.md` の注意書きだけへ逃がさず、可能な限り Layer 2 または Layer 3 へ配置します。
